@@ -130,7 +130,9 @@ Renders `null` while session loads.
 
 The device is only trusted for 30 days if the user ticks the box.
 
-Email codes need `EMAIL_OTP_ENABLED` on the auth server. It switches on the code screen after sign-up and "Sign in with an emailed code" (`signIn.emailOtp`). Better Auth does not ask for the second factor on emailed-code sign-in, and by default creates an account for an unknown address.
+After a correct code, a server without auto sign-in leads to `/sign-in?verified=1`, which keeps the `callbackURL`. With auto sign-in the user goes straight to the destination. Both show a [Sonner](https://sonner.emilkowal.ski) toast, carried across the page load by `lib/flash.ts` and shown by `components/flash-toaster.tsx`.
+
+Email codes need `EMAIL_OTP_ENABLED` on the auth server. It switches on the code screen after sign-up. Codes are for verification only, there is no passwordless sign-in. The server still accepts `/sign-in/email-otp` while the setting is on, and that route skips the second factor, so block it there.
 
 ## Usage Examples
 

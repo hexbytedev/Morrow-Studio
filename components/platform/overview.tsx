@@ -86,7 +86,7 @@ export function PlatformOverview() {
             ))}
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-[2fr_3fr]">
+          <div className="grid gap-6 lg:grid-cols-5 lg:*:first:col-span-2 lg:*:last:col-span-3">
             <Card>
               <CardHeader className="flex flex-row items-center justify-between gap-2">
                 <CardTitle>All statuses</CardTitle>

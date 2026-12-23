@@ -68,7 +68,7 @@ function Profile({ shop }: { shop: ShopPage }) {
         </p>
       </header>
 
-      <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="mt-8 grid gap-6 lg:grid-cols-3 lg:*:first:col-span-2">
         <div className="grid content-start gap-6">
           <section aria-labelledby="menu-title" className="grid gap-4">
             <div className="flex flex-wrap items-baseline justify-between gap-2">

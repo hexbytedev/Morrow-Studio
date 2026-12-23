@@ -146,7 +146,7 @@ function CityView({
 
   return (
     <>
-      <section aria-labelledby="hero-title" className="grid gap-8 lg:grid-cols-[1.2fr_1fr] lg:items-end">
+      <section aria-labelledby="hero-title" className="grid gap-8 lg:grid-cols-2 lg:items-end">
         <div>
           <p className="text-sm font-medium text-muted-foreground">Hair · Nails · Skin · Massage · Brows</p>
           <h1 id="hero-title" className="mt-2 editorial text-5xl sm:text-7xl">
@@ -254,7 +254,7 @@ function CityView({
         )}
       </section>
 
-      <section aria-labelledby="care-title" className="mt-14 grid gap-8 rounded-2xl bg-muted/60 p-6 sm:p-10 lg:grid-cols-[1fr_1.4fr]">
+      <section aria-labelledby="care-title" className="mt-14 grid gap-8 rounded-2xl bg-muted/60 p-6 sm:p-10 lg:grid-cols-5 lg:*:first:col-span-2 lg:*:last:col-span-3">
         <div>
           <p className="text-sm font-medium text-muted-foreground">How Morrow works</p>
           <h2 id="care-title" className="mt-2 editorial text-3xl">

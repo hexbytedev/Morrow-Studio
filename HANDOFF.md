@@ -48,8 +48,8 @@ clients, staff check-in, customer cancellation, settings, token refresh after a 
 
 ## Email codes
 
-- `EMAIL_OTP_ENABLED` is on in the backend's compose file. Verify-after-sign-up and emailed-code sign-in were both checked in a browser.
-- **Fix before launch:** an account with two-step verification signs in with just the emailed code, no second step. Fix it on the auth server, or turn emailed-code sign-in off.
+- `EMAIL_OTP_ENABLED` is on in the backend's compose file. Codes are for verification only; the frontend has no passwordless sign-in.
+- **Fix before launch:** the auth server still accepts `/sign-in/email-otp`, which signs a two-step account in with just the emailed code. Block that route there.
 
 ## Open points
 

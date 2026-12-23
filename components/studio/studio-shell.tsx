@@ -82,7 +82,7 @@ function ShopGate({ pathname, children }: { pathname: string; children: ReactNod
 
   return (
     <StudioShopProvider shop={shop} reload={reload}>
-      <div className="mx-auto grid w-full max-w-7xl flex-1 gap-6 px-4 py-6 md:grid-cols-[220px_minmax(0,1fr)]">
+      <div className="mx-auto grid w-full max-w-7xl flex-1 gap-6 px-4 py-6 md:grid-cols-4 md:*:last:col-span-3 lg:grid-cols-5 lg:*:last:col-span-4">
         <Sidebar shop={shop} pathname={pathname} open={open} />
         <main id="studio-main" className="grid min-w-0 content-start gap-6">
           <StatusBanner shop={shop} pathname={pathname} />
@@ -115,7 +115,7 @@ function Sidebar({ shop, pathname, open }: { shop: ShopView; pathname: string; o
             const disabled = !open && item.href !== "/studio";
             const cls = cn(
               "flex min-h-12 items-center gap-3 rounded-lg border border-transparent px-3 text-sm whitespace-nowrap transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/30",
-              active ? "border-line-soft bg-card font-[650] text-foreground shadow-raised [&>svg:first-child]:text-apricot-ink" : "font-medium text-ink-soft hover:bg-primary/5 hover:text-foreground",
+              active ? "border-line-soft bg-card font-semibold text-foreground shadow-raised [&>svg:first-child]:text-apricot-ink" : "font-medium text-ink-soft hover:bg-primary/5 hover:text-foreground",
               disabled && "opacity-60"
             );
             return (
@@ -274,7 +274,7 @@ function Rejected({ shop }: { shop: ShopView }) {
 function ShellSkeleton() {
   return (
     <div
-      className="mx-auto grid w-full max-w-7xl flex-1 gap-6 px-4 py-6 md:grid-cols-[220px_minmax(0,1fr)]"
+      className="mx-auto grid w-full max-w-7xl flex-1 gap-6 px-4 py-6 md:grid-cols-4 md:*:last:col-span-3 lg:grid-cols-5 lg:*:last:col-span-4"
       aria-busy="true"
       aria-live="polite"
     >

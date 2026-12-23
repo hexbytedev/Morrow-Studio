@@ -26,19 +26,19 @@ export function AuthStatus({
 }) {
   return (
     <div className="flex min-h-dvh flex-1 flex-col">
-      <header className="px-[clamp(20px,4vw,48px)] py-5">
+      <header className="px-5 py-5 sm:px-8 lg:px-12">
         <Link href="/" className="inline-flex items-center gap-2.5 text-lg font-bold">
           <BrandMark className="size-8" />
           Morrow
         </Link>
       </header>
       <main className="grid flex-1 place-items-center px-5 pt-6 pb-12">
-        <div className="grid w-full max-w-[520px] justify-items-center gap-3.5 text-center">
-          <span className={cn("mb-1.5 grid size-18 place-items-center rounded-[22px]", TONES[tone])}>
+        <div className="grid w-full max-w-lg justify-items-center gap-3.5 text-center">
+          <span className={cn("mb-1.5 grid size-18 place-items-center rounded-3xl", TONES[tone])}>
             <Icon className="size-8" aria-hidden="true" />
           </span>
-          <h1 className="font-editorial text-[clamp(28px,3.4vw,38px)] leading-[1.12] font-[450] tracking-[-0.015em]">{title}</h1>
-          <p className="max-w-[460px] text-muted-foreground [&_strong]:font-[650] [&_strong]:break-words [&_strong]:text-foreground">
+          <h1 className="font-editorial text-3xl leading-tight tracking-tight sm:text-4xl">{title}</h1>
+          <p className="max-w-md text-sm text-muted-foreground sm:text-base [&_strong]:font-semibold [&_strong]:break-words [&_strong]:text-foreground">
             {text}
           </p>
           <div className="mt-2.5 flex flex-wrap justify-center gap-2.5">{children}</div>

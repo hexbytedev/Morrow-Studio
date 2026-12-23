@@ -27,7 +27,7 @@ export default function StudioOverviewPage() {
         sub={`${shop.street}, ${shop.postcode} · ${shop.district}`}
       />
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+      <div className="grid gap-6 lg:grid-cols-3 lg:*:first:col-span-2">
         <div className="grid content-start gap-6">
           {reviewing ? <Timeline shop={shop} /> : null}
 

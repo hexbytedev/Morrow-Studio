@@ -54,7 +54,7 @@ function NavLink({ href, label }: { href: string; label: string }) {
       className={cn(
         "relative flex min-h-11 items-center rounded-md px-3.5 text-sm whitespace-nowrap transition-colors hover:bg-primary/5 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none",
         isActive
-          ? "font-[650] text-foreground after:absolute after:inset-x-3.5 after:bottom-1.5 after:h-0.5 after:rounded-full after:bg-apricot"
+          ? "font-semibold text-foreground after:absolute after:inset-x-3.5 after:bottom-1.5 after:h-0.5 after:rounded-full after:bg-apricot"
           : "font-medium text-ink-soft"
       )}
     >
@@ -69,7 +69,7 @@ export function Navbar() {
   return (
     <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur-lg">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:h-18">
-        <Link href="/" className="flex shrink-0 items-center gap-2.5 text-[21px] font-bold tracking-[-0.045em]">
+        <Link href="/" className="flex shrink-0 items-center gap-2.5 text-xl font-bold tracking-tighter">
           <BrandMark />
           <span className="hidden sm:inline">Morrow</span><span className="sr-only sm:hidden">Morrow</span>
         </Link>

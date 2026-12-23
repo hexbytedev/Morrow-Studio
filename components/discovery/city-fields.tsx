@@ -4,7 +4,7 @@ import type { CatalogService, City } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 export const selectClass =
-  "h-12 w-full text-base rounded-lg border border-input bg-card px-3.5 outline-none transition-[color,box-shadow] hover:border-[#c4cec5] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50";
+  "h-12 w-full text-base rounded-lg border border-input bg-card px-3.5 outline-none transition-[color,box-shadow] hover:border-input-hover focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50";
 
 export const isLive = (city: City) => city.status === "live";
 

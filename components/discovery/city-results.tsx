@@ -135,7 +135,7 @@ export function CityResults({ cityId }: { cityId: string }) {
       </header>
 
       <div className="mt-6 flex flex-col gap-4 rounded-2xl border bg-card p-4">
-        <div className="grid gap-3 md:grid-cols-[1fr_1.5fr_1fr]">
+        <div className="grid gap-3 md:grid-cols-4 md:*:nth-2:col-span-2">
           <label className="relative block">
             <span className="sr-only">City</span>
             <MapPin className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />

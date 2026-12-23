@@ -83,7 +83,7 @@ const ASIDES = {
 
 function Brand({ className }: { className?: string }) {
   return (
-    <Link href="/" className={`w-fit items-center gap-2.5 rounded-[10px] text-lg font-bold ${className ?? ""}`}>
+    <Link href="/" className={`w-fit items-center gap-2.5 rounded-md text-lg font-bold ${className ?? ""}`}>
       <BrandMark className="size-8" />
       Morrow
     </Link>
@@ -103,48 +103,48 @@ export function AuthShell({
   const aside: Aside = ASIDES[variant];
 
   return (
-    <div className="grid min-h-dvh flex-1 grid-cols-1 min-[901px]:grid-cols-[minmax(340px,5fr)_6fr]">
+    <div className="grid min-h-dvh flex-1 grid-cols-1 lg:grid-cols-11">
       <aside
         aria-label="About Morrow"
-        className="relative isolate hidden flex-col justify-between gap-10 overflow-hidden bg-forest px-[clamp(32px,4.4vw,72px)] py-10 text-[#eef2ee] min-[901px]:flex"
+        className="relative isolate hidden flex-col justify-between gap-10 overflow-hidden bg-forest px-8 py-10 text-on-forest lg:col-span-5 lg:flex xl:px-12 2xl:px-20"
       >
-        <div aria-hidden="true" className="absolute inset-0 -z-20 bg-[url('/morrow-studio.jpg')] bg-cover bg-center opacity-[.38]" />
+        <div aria-hidden="true" className="absolute inset-0 -z-20 bg-[url('/morrow-studio.jpg')] bg-cover bg-center opacity-40" />
         <div aria-hidden="true" className="absolute inset-0 -z-10 bg-linear-to-b from-forest/78 via-forest/92 via-62% to-forest" />
         <Brand className="inline-flex text-white" />
-        <div className="grid max-w-[460px] gap-5">
-          <p className="text-[13px] font-bold text-[#f3c9a6]">{aside.eyebrow}</p>
-          <h2 className="font-editorial text-[clamp(32px,3.2vw,46px)] leading-[1.1] font-normal tracking-[-0.015em] text-white">{aside.title}</h2>
+        <div className="grid max-w-md gap-4 xl:gap-5">
+          <p className="text-sm font-bold text-on-forest-accent">{aside.eyebrow}</p>
+          <h2 className="font-editorial text-3xl leading-tight font-normal tracking-tight text-white xl:text-4xl 2xl:text-5xl">{aside.title}</h2>
           <ul className="mt-2 grid gap-3.5">
             {aside.points.map(([Icon, bold, text]) => (
-              <li key={bold} className="grid grid-cols-[22px_1fr] gap-3 text-[15px] leading-[22px] text-[#eef2ee]/85">
-                <Icon className="mt-px size-5 text-[#f3c9a6]" aria-hidden="true" />
+              <li key={bold} className="flex gap-3 text-sm leading-6 text-on-forest/85 xl:text-base">
+                <Icon className="mt-0.5 size-5 shrink-0 text-on-forest-accent" aria-hidden="true" />
                 <span>
-                  <strong className="font-[650] text-white">{bold}</strong> {text}
+                  <strong className="font-semibold text-white">{bold}</strong> {text}
                 </span>
               </li>
             ))}
           </ul>
         </div>
         {aside.quote ? (
-          <figure className="max-w-[420px] border-t border-white/16 pt-6 text-sm leading-[21px] text-[#eef2ee]/78">
+          <figure className="max-w-md border-t border-white/15 pt-6 text-sm leading-6 text-on-forest/80">
             <p>{aside.quote[0]}</p>
-            <cite className="mt-2 block text-[13px] font-[650] text-white not-italic">{aside.quote[1]}</cite>
+            <cite className="mt-2 block text-sm font-semibold text-white not-italic">{aside.quote[1]}</cite>
           </figure>
         ) : (
           <span />
         )}
       </aside>
 
-      <main className="flex min-w-0 flex-col px-[clamp(24px,4vw,64px)] pt-3 pb-8 min-[901px]:pt-7">
+      <main className="flex min-w-0 flex-col px-5 pt-3 pb-8 sm:px-10 lg:col-span-6 lg:px-12 lg:pt-7 xl:px-16">
         <div className="mb-2 flex min-h-11 items-center justify-between gap-4">
-          <Brand className="inline-flex min-[901px]:hidden" />
-          <Link href={back.href} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-[650] hover:underline">
+          <Brand className="inline-flex lg:hidden" />
+          <Link href={back.href} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold hover:underline">
             <ArrowLeft className="size-4" aria-hidden="true" />
             {back.label}
           </Link>
         </div>
         <div className="grid flex-1 content-center justify-items-center py-6">
-          <div className="grid w-full max-w-[440px] gap-6">{children}</div>
+          <div className="grid w-full max-w-md gap-5 sm:gap-6">{children}</div>
         </div>
         <p className="pt-4 text-center text-xs text-muted-foreground">© Morrow</p>
       </main>
@@ -155,9 +155,9 @@ export function AuthShell({
 export function AuthHead({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div>
-      <h1 className="font-editorial text-[clamp(30px,3vw,40px)] leading-[1.1] font-[450] tracking-[-0.015em]">{title}</h1>
+      <h1 className="font-editorial text-3xl leading-tight tracking-tight sm:text-4xl">{title}</h1>
       {children ? (
-        <p className="mt-2.5 text-[15px] leading-[23px] text-muted-foreground [&_a]:font-bold [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-3 [&_strong]:font-[650] [&_strong]:text-foreground">
+        <p className="mt-2.5 text-sm leading-6 sm:text-base text-muted-foreground [&_a]:font-bold [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-3 [&_strong]:font-semibold [&_strong]:text-foreground">
           {children}
         </p>
       ) : null}

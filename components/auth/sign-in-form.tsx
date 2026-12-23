@@ -6,12 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Loader2, CircleAlert, Fingerprint, Mail } from "lucide-react";
+import { Loader2, CircleAlert, Fingerprint } from "lucide-react";
 import Link from "next/link";
 import { VerificationPending } from "@/components/verification-pending";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AuthDivider, AuthHead, AuthShell, ShopApplyPrompt } from "@/components/auth/auth-shell";
-import { EmailCodeSignIn } from "@/components/auth/email-code-sign-in";
 import { PasswordInput } from "@/components/auth/password-input";
 import { OtpInput } from "@/components/auth/otp-input";
 import { safeCallback } from "@/lib/routes";
@@ -81,7 +80,7 @@ export function SignInForm({ onSuccess, showCardWrapper = true }: SignInFormProp
   const [backupCode, setBackupCode] = useState("");
   const [trustDevice, setTrustDevice] = useState(false);
   const [passwordChanged, setPasswordChanged] = useState(false);
-  const [emailCode, setEmailCode] = useState(false);
+  const [emailVerified, setEmailVerified] = useState(false);
 
   // Carry "where you came from" over to sign-up.
   useEffect(() => {
@@ -89,6 +88,7 @@ export function SignInForm({ onSuccess, showCardWrapper = true }: SignInFormProp
     const from = params.get("callbackURL");
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the URL is only readable after mount
     setPasswordChanged(params.has("changed"));
+    setEmailVerified(params.has("verified"));
     if (from) setSignUpHref(`/sign-up?callbackURL=${encodeURIComponent(from)}`);
   }, []);
 
@@ -204,7 +204,7 @@ export function SignInForm({ onSuccess, showCardWrapper = true }: SignInFormProp
   const busy = loading || passkeyLoading || socialLoading !== null;
 
   const form = (
-    <form onSubmit={twoFactorRequired ? handleTwoFactorVerify : handleSubmit} className="grid gap-[18px]">
+    <form onSubmit={twoFactorRequired ? handleTwoFactorVerify : handleSubmit} className="grid gap-4 sm:gap-5">
       {error ? (
         <Alert variant="destructive" aria-live="polite">
           <CircleAlert />
@@ -294,7 +294,7 @@ export function SignInForm({ onSuccess, showCardWrapper = true }: SignInFormProp
               <Checkbox checked={remember} onCheckedChange={setRemember} />
               Keep me signed in
             </label>
-            <Link href="/forgot-password" className="text-sm font-[650] underline underline-offset-3">
+            <Link href="/forgot-password" className="text-sm font-semibold underline underline-offset-3">
               Forgot password?
             </Link>
           </div>
@@ -307,10 +307,6 @@ export function SignInForm({ onSuccess, showCardWrapper = true }: SignInFormProp
           <AuthDivider />
 
           <div className="grid gap-2.5">
-            <Button type="button" variant="outline" className="w-full" onClick={() => { setError(""); setEmailCode(true); }} disabled={busy}>
-              <Mail aria-hidden="true" />
-              Sign in with an emailed code
-            </Button>
             <div className="grid grid-cols-2 gap-2.5">
               <Button type="button" variant="outline" onClick={() => handleSocialSignIn("github")} disabled={busy}>
                 {socialLoading === "github" ? <Loader2 className="animate-spin" aria-hidden="true" /> : <GitHubIcon />}
@@ -333,16 +329,7 @@ export function SignInForm({ onSuccess, showCardWrapper = true }: SignInFormProp
 
   const body = (
     <>
-      {emailCode ? (
-        <EmailCodeSignIn
-          email={email}
-          onEmailChange={setEmail}
-          onSignedIn={() => (onSuccess ? onSuccess() : window.location.assign(destination()))}
-          onBack={() => setEmailCode(false)}
-        />
-      ) : (
-        form
-      )}
+      {form}
       {showResend ? <VerificationPending variant="inline" email={email} /> : null}
     </>
   );
@@ -367,8 +354,13 @@ export function SignInForm({ onSuccess, showCardWrapper = true }: SignInFormProp
           <strong>Password updated.</strong> Sign in with your new password.
         </p>
       ) : null}
-      <div className="grid gap-[18px]">{body}</div>
-      {twoFactorRequired || emailCode ? null : <ShopApplyPrompt href="/sign-up?callbackURL=%2Fstudio%2Fapply" />}
+      {emailVerified && !twoFactorRequired ? (
+        <p className="rounded-lg bg-sage-pale px-3.5 py-3 text-sm text-sage-ink" role="status">
+          <strong>E-mail verified.</strong> Sign in to continue.
+        </p>
+      ) : null}
+      <div className="grid gap-4 sm:gap-5">{body}</div>
+      {twoFactorRequired ? null : <ShopApplyPrompt href="/sign-up?callbackURL=%2Fstudio%2Fapply" />}
     </AuthShell>
   );
 }

@@ -146,4 +146,4 @@ export function ConfirmDialog({
 
 /** Native select styled like the inputs; base-ui Select is overkill for short option lists. */
 export const selectClass =
-  "h-10 text-sm text-foreground rounded-lg border border-input bg-card px-3.5 outline-none transition-[color,box-shadow] hover:border-[#c4cec5] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50";
+  "h-10 text-sm text-foreground rounded-lg border border-input bg-card px-3.5 outline-none transition-[color,box-shadow] hover:border-input-hover focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50";

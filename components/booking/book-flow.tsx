@@ -205,7 +205,7 @@ function Steps({ shop }: { shop: ShopPage }) {
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[8rem_1fr] gap-2">
+    <div className="grid grid-cols-3 gap-2 *:last:col-span-2">
       <dt className="text-muted-foreground">{label}</dt>
       <dd>{children}</dd>
     </div>

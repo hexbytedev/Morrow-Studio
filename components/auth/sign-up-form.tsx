@@ -90,7 +90,7 @@ export function SignUpForm({ onSuccess, showCardWrapper = true, callbackURL = "/
   }
 
   const form = (
-    <form onSubmit={handleSubmit} className="grid gap-[18px]">
+    <form onSubmit={handleSubmit} className="grid gap-4 sm:gap-5">
       {error ? (
         <Alert variant="destructive" aria-live="polite">
           <CircleAlert />

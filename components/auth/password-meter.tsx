@@ -9,7 +9,7 @@ const PASSWORD_RULES: [string, (p: string) => boolean][] = [
   ["At least one number", (p) => /\d/.test(p)],
 ];
 
-const METER_COLORS = ["bg-destructive", "bg-[#d9a14a]", "bg-sage", "bg-sage-ink"];
+const METER_COLORS = ["bg-destructive", "bg-amber", "bg-sage", "bg-sage-ink"];
 const METER_LABELS = ["Weak", "Fair", "Good", "Strong"];
 
 /** Four bars: one for having typed anything, one more per rule met. */
@@ -24,7 +24,7 @@ export function PasswordMeter({ password }: { password: string }) {
           <i key={color} className={cn("h-1 rounded-full bg-border", i < score && METER_COLORS[score - 1])} />
         ))}
       </div>
-      <p className="text-xs font-[650] text-muted-foreground" aria-live="polite">
+      <p className="text-xs font-semibold text-muted-foreground" aria-live="polite">
         {score ? METER_LABELS[score - 1] : "Choose a password"}
       </p>
       <ul className="grid gap-1 text-xs text-muted-foreground" aria-label="Password rules">

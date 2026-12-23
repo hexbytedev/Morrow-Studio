@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { AuthProvider } from "@/components/auth/auth-provider";
 import { Navbar } from "@/components/navbar";
 import { Providers } from "@/components/providers";
+import { FlashToaster } from "@/components/flash-toaster";
 
 const manrope = Manrope({ subsets: ["latin"], variable: "--font-manrope" });
 
@@ -39,6 +40,7 @@ export default function RootLayout({
             {children}
           </Providers>
         </AuthProvider>
+        <FlashToaster />
       </body>
     </html>
   );

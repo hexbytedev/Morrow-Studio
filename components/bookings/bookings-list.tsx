@@ -106,7 +106,7 @@ function Panel({
   if (!bookings.length) {
     const Icon = upcoming ? CalendarPlus : History;
     return (
-      <div className="flex flex-col items-center gap-3 rounded-[min(var(--radius-4xl),24px)] bg-card px-6 py-12 text-center ring-1 ring-foreground/5 dark:ring-foreground/10">
+      <div className="flex flex-col items-center gap-3 rounded-2xl bg-card px-6 py-12 text-center ring-1 ring-foreground/5 dark:ring-foreground/10">
         <span className="flex size-12 items-center justify-center rounded-full bg-muted">
           <Icon className="size-5 text-muted-foreground" aria-hidden="true" />
         </span>

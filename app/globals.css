@@ -49,6 +49,10 @@
 
   --font-editorial: var(--font-fraunces), "Iowan Old Style", Georgia, serif;
   --color-surface-sunk: #f9f8f4;
+  --color-input-hover: #c4cec5;
+  --color-on-forest: #eef2ee;
+  --color-on-forest-accent: #f3c9a6;
+  --color-amber: #d9a14a;
   --color-paper-deep: #ebece5;
   --color-ink-soft: #315249;
   --color-line-soft: #e7ebe5;

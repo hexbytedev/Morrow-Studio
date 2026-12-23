@@ -1,7 +1,10 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { toast } from "sonner";
 import { authClient } from "@/lib/auth-client";
+import { setFlash } from "@/lib/flash";
+import { safeCallback } from "@/lib/routes";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { AuthHead, AuthShell } from "@/components/auth/auth-shell";
@@ -61,6 +64,10 @@ export function VerificationPending({
     if (!error) {
       setResent(true);
       setCooldown(COOLDOWN_SECONDS);
+    } else {
+      toast.error("We couldn't send a new e-mail", {
+        description: error.status === 429 ? "Too many attempts. Please try again later." : "Please try again in a moment.",
+      });
     }
     setResending(false);
   }, [email, callbackURL]);
@@ -137,10 +144,19 @@ function CodeForm({ email, next }: { email: string; next?: string }) {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const { error: failed } = await authClient.emailOtp.verifyEmail({ email, otp: code });
+    const { data, error: failed } = await authClient.emailOtp.verifyEmail({ email, otp: code });
     if (!failed) {
-      // Signed in already? The proxy sends /sign-in on to /dashboard.
-      window.location.assign(next ?? `/sign-in`);
+      // The inline panel sits on /sign-in, where the destination is still in the address.
+      const from = next ?? new URLSearchParams(window.location.search).get("callbackURL");
+      // Servers with auto sign-in return a session token, the others want the password next.
+      if (data?.token) {
+        setFlash({ title: "E-mail verified", description: "Your account is ready and you're signed in." });
+        window.location.assign(safeCallback(from));
+      } else {
+        setFlash({ title: "E-mail verified", description: "Sign in with your password to continue." });
+        const callback = from ? `&callbackURL=${encodeURIComponent(safeCallback(from))}` : "";
+        window.location.assign(`/sign-in?verified=1${callback}`);
+      }
       return;
     }
     setError(
@@ -154,19 +170,19 @@ function CodeForm({ email, next }: { email: string; next?: string }) {
   }
 
   return (
-    <form onSubmit={submit} className="grid w-full gap-[18px]">
+    <form onSubmit={submit} className="grid w-full gap-4 sm:gap-5">
       <div className="grid gap-1.5">
         <Label htmlFor="verify-code">6-digit code</Label>
         <OtpInput id="verify-code" value={code} onChange={setCode} invalid={Boolean(error)} />
         {error ? (
-          <p role="alert" className="text-[13px] font-semibold text-destructive">
+          <p role="alert" className="text-sm font-semibold text-destructive">
             {error}
           </p>
         ) : null}
       </div>
       <Button type="submit" size="lg" className="w-full" disabled={busy || code.length < 6}>
         {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-        Verify e-mail
+        {busy ? "Verifying…" : "Verify e-mail"}
       </Button>
     </form>
   );

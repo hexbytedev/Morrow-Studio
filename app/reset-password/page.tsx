@@ -64,7 +64,7 @@ function ResetPassword() {
   return (
     <AuthShell variant="reset" back={{ href: "/sign-in", label: "Back to sign in" }}>
       <AuthHead title="Set a new password">Choose something you don&apos;t use anywhere else.</AuthHead>
-      <form onSubmit={submit} className="grid gap-[18px]">
+      <form onSubmit={submit} className="grid gap-4 sm:gap-5">
         {error ? (
           <Alert variant="destructive" aria-live="polite">
             <CircleAlert />

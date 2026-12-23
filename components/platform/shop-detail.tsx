@@ -96,7 +96,7 @@ const EXTENSIONS: Record<string, string> = {
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="grid gap-0.5 py-2 sm:grid-cols-[11rem_1fr] sm:gap-4">
+    <div className="grid gap-0.5 py-2 sm:grid-cols-3 sm:*:last:col-span-2 sm:gap-4">
       <dt className="text-sm text-muted-foreground">{label}</dt>
       <dd className="text-sm break-words">{children}</dd>
     </div>
@@ -184,7 +184,7 @@ export function ShopDetail({ shopId }: { shopId: number }) {
         </Alert>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-[3fr_2fr]">
+      <div className="grid gap-6 lg:grid-cols-5 lg:*:first:col-span-3 lg:*:last:col-span-2">
         <div className="space-y-6">
           <ApplicationCard shop={shop} cityName={cityName} onAudited={audit.reload} />
           <DocumentsCard shop={shop} onChange={onChange} onAudited={audit.reload} />

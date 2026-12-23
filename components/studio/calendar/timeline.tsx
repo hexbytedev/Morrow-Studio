@@ -58,7 +58,7 @@ export function Timeline({
     blocked.filter((b) => b.date === date && (b.staffId === null || b.staffId === staffId));
 
   return (
-    <div ref={scrollRef} className="max-h-[640px] overflow-auto">
+    <div ref={scrollRef} className="max-h-160 overflow-auto">
       <div
         className="grid min-w-full"
         style={{ gridTemplateColumns: `56px repeat(${Math.max(1, staff.length)}, minmax(150px, 1fr))` }}
@@ -92,7 +92,7 @@ export function Timeline({
           {hours.map((m) => (
             <div
               key={m}
-              className="absolute right-2 -translate-y-1/2 text-[11px] tabular-nums text-muted-foreground first:translate-y-0"
+              className="absolute right-2 -translate-y-1/2 text-xs tabular-nums text-muted-foreground first:translate-y-0"
               style={{ top: (m - open) * PX }}
             >
               {fromMinutes(m)}
@@ -208,7 +208,7 @@ function Shade({
   return (
     <div
       className={cn(
-        "absolute inset-x-0 flex items-start justify-center overflow-hidden bg-muted/70 pt-1 text-[11px] text-muted-foreground",
+        "absolute inset-x-0 flex items-start justify-center overflow-hidden bg-muted/70 pt-1 text-xs text-muted-foreground",
         striped &&
           "bg-[repeating-linear-gradient(135deg,var(--muted)_0_6px,transparent_6px_12px)]"
       )}

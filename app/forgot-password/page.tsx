@@ -62,7 +62,7 @@ export default function ForgotPasswordPage() {
       <AuthHead title="Forgot your password?">
         Enter the e-mail address you signed up with and we&apos;ll send you a link to choose a new password.
       </AuthHead>
-      <form onSubmit={submit} className="grid gap-[18px]">
+      <form onSubmit={submit} className="grid gap-4 sm:gap-5">
         {error ? (
           <Alert variant="destructive" aria-live="polite">
             <CircleAlert />

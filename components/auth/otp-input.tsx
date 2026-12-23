@@ -24,7 +24,7 @@ export function OtpInput({
           key={i}
           aria-hidden="true"
           className={cn(
-            "grid h-[54px] place-items-center rounded-lg border bg-card text-[22px] font-[650] tabular-nums sm:h-[60px] sm:text-[26px]",
+            "grid h-12 place-items-center rounded-lg border bg-card text-xl font-semibold tabular-nums sm:h-14 sm:text-2xl lg:h-16",
             invalid && "border-destructive",
             i === Math.min(value.length, 5) && "group-focus-within/otp:border-ring group-focus-within/otp:ring-3 group-focus-within/otp:ring-ring/30"
           )}

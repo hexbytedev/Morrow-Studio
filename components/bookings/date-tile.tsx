@@ -12,7 +12,7 @@ export function DateTile({ date, muted = false, className }: { date: string; mut
         className
       )}
     >
-      <span className="text-[0.7rem] font-medium tracking-wide uppercase">{formatDate(date, { month: "short" })}</span>
+      <span className="text-xs font-medium tracking-wide uppercase">{formatDate(date, { month: "short" })}</span>
       <span className="mt-1 font-heading text-xl font-semibold">{formatDate(date, { day: "numeric" }).replace(".", "")}</span>
     </span>
   );

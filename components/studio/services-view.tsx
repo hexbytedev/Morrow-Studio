@@ -149,7 +149,7 @@ function OfferDialog({
 
   return (
     <Dialog open onOpenChange={(open) => (!open && !busy ? onClose() : undefined)}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-9/10 overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{offer ? `Edit ${offer.name}` : "Add a service"}</DialogTitle>
           <DialogDescription>Prices include VAT.</DialogDescription>

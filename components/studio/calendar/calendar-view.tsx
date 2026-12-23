@@ -276,7 +276,7 @@ export function CalendarView() {
             ))}
           </dl>
 
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="grid gap-4 xl:grid-cols-4 xl:*:first:col-span-3">
             <Card className="py-0" aria-label="Team timeline">
               {timelineStaff.length ? (
                 <Timeline

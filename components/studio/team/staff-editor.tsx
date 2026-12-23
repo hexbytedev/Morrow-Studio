@@ -104,7 +104,7 @@ export function StaffEditor({
 
   return (
     <Dialog open onOpenChange={(open) => (!open && !busy ? onClose() : undefined)}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-9/10 overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{existing ? `Edit ${existing.name}` : "Add team member"}</DialogTitle>
           <DialogDescription>

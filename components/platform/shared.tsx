@@ -172,7 +172,7 @@ export function LoadingRows({ rows = 4, label = "Loading" }: { rows?: number; la
 }
 
 export const selectClass =
-  "h-10 text-sm rounded-lg border border-input bg-card px-3.5 outline-none transition-[color,box-shadow] hover:border-[#c4cec5] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50";
+  "h-10 text-sm rounded-lg border border-input bg-card px-3.5 outline-none transition-[color,box-shadow] hover:border-input-hover focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50";
 
 export const textareaClass =
   "flex min-h-20 w-full rounded-2xl border border-transparent bg-input/50 px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 aria-invalid:border-destructive";

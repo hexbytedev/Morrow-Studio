@@ -84,7 +84,7 @@ export function NewBookingDialog({
 
   return (
     <Dialog open onOpenChange={(open) => (!open && !busy ? onClose() : undefined)}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-9/10 overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>New booking</DialogTitle>
           <DialogDescription>For a client who phoned in or walked in.</DialogDescription>

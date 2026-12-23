@@ -16,7 +16,7 @@ export function BookingCard({ booking, upcoming }: { booking: CustomerBooking; u
     <li>
       <Link
         href={`/bookings/${booking.id}`}
-        className="group flex items-center gap-4 rounded-[min(var(--radius-4xl),24px)] bg-card p-4 text-card-foreground shadow-sm ring-1 ring-foreground/5 transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/30 dark:ring-foreground/10"
+        className="group flex items-center gap-4 rounded-2xl bg-card p-4 text-card-foreground shadow-sm ring-1 ring-foreground/5 transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/30 dark:ring-foreground/10"
       >
         <DateTile date={booking.date} muted={!upcoming} />
         <span className="min-w-0 flex-1">
