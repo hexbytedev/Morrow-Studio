@@ -1,0 +1,4890 @@
+openapi: 3.1.0
+info:
+  title: Salon API
+  version: "1"
+  description: >
+    The backend of the salon booking platform: customers pick a city, a service,
+    a shop, a staff member and a
+
+    time; shops run their menu, team and calendar; the platform team approves
+    shops.
+
+
+    ## Sign in
+
+
+    Accounts, passwords and sessions belong to the team's own auth server
+    (Better Auth), not to this API. Its
+
+    calls are in its own docs, at `/api/docs` there; on a developer's computer:
+    http://localhost:8558/api/docs.
+
+
+    1. `POST /api/auth/sign-up/email` with `name`, `email` and `password`. It
+    emails a 6-digit code.
+
+    2. `POST /api/auth/email-otp/verify-email` with `email` and `otp`, the code.
+
+    3. `POST /api/auth/sign-in/email` with `email` and `password`. It sets a
+    session cookie.
+
+    4. `GET /api/auth/token` with that cookie returns `{"token": "…"}`: the
+    access token for this API.
+
+    5. Send `Authorization: Bearer <token>` with every request that shows a
+    lock. In this page: paste the token
+       into **Authentication** once.
+    6. The token works for an hour (by default). When a request answers 401,
+    repeat step 4 and try again. When
+       step 4 answers 401 too, the session is over: sign in again.
+    7. `POST /api/auth/sign-out` ends the session. A token that was already
+    handed out works until it expires, so
+       forget it on the client.
+
+    A browser must send the cookie along: `credentials: "include"` with `fetch`.
+
+
+    The account itself is created by the first signed-in request, as a
+    `customer`.
+
+
+    ## Who can call what
+
+
+    | Who | Routes |
+
+    | --- | --- |
+
+    | Anyone | cities, categories, catalog, live shops, free times |
+
+    | Signed in | everything under `/me` |
+
+    | A shop's owner | `/shops/{shopID}/…`, only of their own shop |
+
+    | Platform team | `/platform/…` |
+
+
+    ## Conventions
+
+
+    - **Money** is an integer in minor units with a currency: `3500` and `EUR`
+    is 35.00 €. Prices include VAT.
+
+    - **Moments** (`startsAt`, `createdAt`) are UTC, like
+    `2026-12-24T09:00:00Z`.
+
+    - **Dates and clock times** (`date`, `start`, `opens`) are the shop's local
+    time, in its `timeZone`.
+
+    - **Days** are `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`.
+
+    - **PUT replaces**: send every field, not only the changed one.
+
+    - **Lists** come inside an object: `{"cities": […]}`.
+
+
+    ## Errors
+
+
+    Every error has a `message`. When single fields are wrong, `fields` says
+    what is wrong with each:
+
+
+    ```json
+
+    {
+      "message": "invalid input",
+      "fields": {
+        "homeCityId": "unknown city",
+        "name": "required"
+      }
+    }
+
+    ```
+
+
+    One exception: a missing or expired token answers 401 with `error` instead
+    of `message`, like
+
+    `{"error": "invalid token"}`.
+
+
+    | Status | Meaning |
+
+    | --- | --- |
+
+    | 400 | The request is wrong; see `fields`. |
+
+    | 401 | No valid token: get a new one, or sign in again. |
+
+    | 403 | Signed in, but not allowed: not your shop, not the platform team, or
+    a suspended account. |
+
+    | 404 | No such thing, or not visible to you. |
+
+    | 409 | Right request, wrong moment: the time is taken, the shop is not
+    approved yet. `message` says why. |
+
+    | 429 | Too many requests from this address; wait a minute. |
+
+    | 500 | Our fault. The details are only in the server's log. |
+
+    | 503 | Something we depend on does not answer. Try again in a moment. |
+
+
+    ## From search to booking
+
+
+    1. `GET /cities`: pick a `live` city.
+
+    2. `GET /cities/{cityID}/services`: what somebody offers there.
+
+    3. `GET /cities/{cityID}/shops?service=…`: the shops, with price and next
+    free time.
+
+    4. `GET /shops/{shopID}`: the menu and the team.
+
+    5. `GET /shops/{shopID}/slots?offers=…&date=…`: the free times.
+
+    6. `POST /me/bookings` with the slot's `startsAt` and a new `clientToken`.
+
+
+    The slots are a snapshot. Somebody else can take the time first: then step 6
+    answers 409; load the slots
+
+    again.
+servers:
+  - url: /api/v1
+    description: This server
+security: []
+tags:
+  - name: Account
+    description: The signed-in user's own profile and settings.
+  - name: Staff invitations
+    description: >
+      How a staff member gets a login. The shop's owner invites them (`POST
+      /shops/{shopID}/staff/{staffID}/invite`);
+
+      the link in the e-mail opens the frontend's page with `?token=…`. That
+      page:
+
+
+      1. `POST /invites/lookup` with the token: shows the shop, or why the
+      invitation no longer works.
+
+      2. No account yet: sign up on the auth server with the invited address,
+      and confirm it with the code.
+
+      3. Sign in there, and get a token (see "Sign in" above).
+
+      4. `POST /invites/accept` with the token.
+  - name: Catalog
+    description: Reference data, the same for every shop. Public.
+  - name: Discovery
+    description: How customers find a shop and a time. Public; only `live` shops and
+      switched-on offers are shown.
+  - name: My bookings
+    description: >
+      The signed-in customer's visits. They pay at the shop.
+
+
+      A visit is `confirmed`, then `checked-in`, `in-service` and `completed`;
+      or it ends as `cancelled` or
+
+      `no-show`.
+  - name: My shop
+    description: >
+      Applying for a shop, as a customer.
+
+
+      The application is a shop in `pending`. The platform may ask for new
+      documents (`action_needed`), then
+
+      approves it (`approved`, the account becomes `shop_owner`) or rejects it
+      (`rejected`). The owner then builds
+
+      the menu and the team, and the platform puts the shop `live`.
+  - name: Shop settings
+    description: The shop's owner only. Can be edited once the shop is approved.
+  - name: Shop menu
+    description: >
+      The shop's owner only. Each offer is a service from the shared catalog, at
+      the shop's own name, price and
+
+      duration. Offers are never deleted, only switched off.
+  - name: Shop team
+    description: The shop's owner only. Staff are never deleted, only deactivated.
+  - name: Shop calendar
+    description: The shop's owner only. Visits, the client list and blocked times.
+  - name: My visits as staff
+    description: >
+      A staff member's own visits, for staff accounts (from an accepted
+      invitation, see "Staff invitations"). The
+
+      server finds the shop from the account. Staff see who comes and what to
+      do: no prices, payments, phone numbers,
+
+      or other staff members' visits. A staff member the shop switched off gets
+      403 on both calls.
+  - name: Platform
+    description: >
+      The platform team's back office. Viewing a full IBAN and downloading a
+      document are written to the audit
+
+      log.
+  - name: System
+    description: For monitoring.
+x-tagGroups:
+  - name: Start here
+    tags:
+      - Account
+      - Staff invitations
+  - name: Customers
+    tags:
+      - Catalog
+      - Discovery
+      - My bookings
+  - name: Shops
+    tags:
+      - My shop
+      - Shop settings
+      - Shop menu
+      - Shop team
+      - Shop calendar
+      - My visits as staff
+  - name: Back office
+    tags:
+      - Platform
+      - System
+paths:
+  /me:
+    get:
+      tags:
+        - Account
+      operationId: getMe
+      summary: The signed-in user
+      description: >
+        The first signed-in request creates the user, as an active `customer`
+        with an empty profile. The e-mail
+
+        address is not part of the answer.
+      security:
+        - accessToken: []
+      responses:
+        "200":
+          $ref: "#/components/responses/User"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /me/profile:
+    put:
+      tags:
+        - Account
+      operationId: updateMyProfile
+      summary: Replace the profile
+      description: A name is needed before the first booking.
+      security:
+        - accessToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - homeCityId
+              properties:
+                name:
+                  type: string
+                  maxLength: 100
+                  examples:
+                    - Lena Hoffmann
+                mobile:
+                  type: string
+                  description: >
+                    Optional. A German number in any common spelling; stored as
+                    `+49…`. Leaving it out clears it.
+                  examples:
+                    - 0170 5550142
+                homeCityId:
+                  type: string
+                  description: The id of a `live` city.
+                  examples:
+                    - berlin
+      responses:
+        "200":
+          $ref: "#/components/responses/User"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /me/notifications:
+    put:
+      tags:
+        - Account
+      operationId: updateMyNotifications
+      summary: Replace the e-mail settings
+      description: All three switches must be sent. Booking confirmations are not a setting.
+      security:
+        - accessToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Notifications"
+      responses:
+        "200":
+          $ref: "#/components/responses/User"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /invites/lookup:
+    post:
+      tags:
+        - Staff invitations
+      operationId: lookupInvite
+      summary: What is behind an invitation link
+      description: >
+        For the page that the link in the e-mail opens, with the `token` from
+        its address. No sign-in. `status` says
+
+        which screen to show.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - token
+              properties:
+                token:
+                  type: string
+      responses:
+        "200":
+          description: The invitation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invite"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "404":
+          description: Unknown token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: no such invitation
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /invites/accept:
+    post:
+      tags:
+        - Staff invitations
+      operationId: acceptInvite
+      summary: Accept an invitation
+      description: >
+        The signed-in account becomes the staff member's login: its role changes
+        from `customer` to `staff`, and an
+
+        empty name is filled in from the team list. Accepting twice with the
+        same account is fine.
+      security:
+        - accessToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - token
+                - termsAccepted
+              properties:
+                token:
+                  type: string
+                termsAccepted:
+                  type: boolean
+                  description: Must be `true`.
+      responses:
+        "200":
+          $ref: "#/components/responses/User"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: >
+            Signed in with another address than the invited one, the address is
+            not confirmed on the auth server, or
+
+            the account is suspended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                otherAddress:
+                  summary: Another address
+                  value:
+                    message: this invitation is for another email address
+                notConfirmed:
+                  summary: Address not confirmed
+                  value:
+                    message: confirm your email address first
+        "404":
+          description: Unknown token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: no such invitation
+        "409":
+          description: The invitation is not `open`, or the account already works for a
+            shop or the platform, or applies for a shop.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: this invitation was cancelled
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          description: The auth server does not answer, so the address cannot be checked.
+            Nothing changed; try again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: "we cannot check your email address right now: try again in a moment"
+  /cities:
+    get:
+      tags:
+        - Catalog
+      operationId: listCities
+      summary: All cities
+      description: By name. `coming_soon` cities are for display only.
+      responses:
+        "200":
+          description: The cities.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - cities
+                properties:
+                  cities:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/City"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /categories:
+    get:
+      tags:
+        - Catalog
+      operationId: listCategories
+      summary: The service categories
+      description: A fixed list, in display order.
+      responses:
+        "200":
+          description: The categories.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - categories
+                properties:
+                  categories:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Category"
+              example:
+                categories:
+                  - Hair
+                  - Nails
+                  - Skin
+                  - Massage
+                  - Brows
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /catalog:
+    get:
+      tags:
+        - Catalog
+      operationId: listCatalog
+      summary: The shared service catalog
+      description: >
+        Popular services first, then by name. Prices here are suggestions for
+        shops; what a customer pays is the
+
+        price of the shop's offer.
+      parameters:
+        - name: category
+          in: query
+          description: Only this category. Case-sensitive.
+          schema:
+            $ref: "#/components/schemas/Category"
+      responses:
+        "200":
+          $ref: "#/components/responses/CatalogServices"
+        "400":
+          description: Unknown category.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: unknown category
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /cities/{cityID}/services:
+    get:
+      tags:
+        - Discovery
+      operationId: listCityServices
+      summary: What can be booked in a city
+      description: The catalog services at least one live shop offers there, popular first.
+      parameters:
+        - $ref: "#/components/parameters/CityID"
+      responses:
+        "200":
+          $ref: "#/components/responses/CatalogServices"
+        "404":
+          $ref: "#/components/responses/CityNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /cities/{cityID}/shops:
+    get:
+      tags:
+        - Discovery
+      operationId: listCityShops
+      summary: Shops that offer a service
+      description: Each shop with its price for that service and its next free time.
+      parameters:
+        - $ref: "#/components/parameters/CityID"
+        - name: service
+          in: query
+          required: true
+          description: The id of a catalog service.
+          schema:
+            type: string
+          example: signature-cut
+        - name: sort
+          in: query
+          description: >
+            - `recommended`: the soonest free time first (until there are
+            ratings)
+
+            - `earliest`: the soonest free time first
+
+            - `price`: the cheapest first
+          schema:
+            type: string
+            enum:
+              - recommended
+              - earliest
+              - price
+            default: recommended
+      responses:
+        "200":
+          description: The shops.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - shops
+                properties:
+                  shops:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ShopCard"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "404":
+          $ref: "#/components/responses/CityNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /cities/{cityID}/offers:
+    get:
+      tags:
+        - Discovery
+      operationId: listCityOffers
+      summary: Every offer in a city
+      description: >
+        Everything that can be booked in the city, the soonest free time first.
+        A shop comes once per offer. For
+
+        pages that compare them all, in one call.
+      parameters:
+        - $ref: "#/components/parameters/CityID"
+      responses:
+        "200":
+          description: The offers, each with its shop.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - offers
+                properties:
+                  offers:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ShopCard"
+        "404":
+          $ref: "#/components/responses/CityNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}:
+    get:
+      tags:
+        - Discovery
+      operationId: getShop
+      summary: A shop's page
+      description: Profile, opening hours, menu and team of a live shop.
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      responses:
+        "200":
+          description: The shop.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShopPage"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/team:
+    get:
+      tags:
+        - Discovery
+      operationId: getShopTeam
+      summary: Who works at a shop
+      description: The active staff; with `offers`, only those who can do all of them.
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+        - name: offers
+          in: query
+          description: Offer ids, separated by commas. At most 6.
+          schema:
+            type: string
+          example: 1,2
+      responses:
+        "200":
+          description: The team.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - team
+                properties:
+                  team:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TeamMember"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/slots:
+    get:
+      tags:
+        - Discovery
+      operationId: listSlots
+      summary: Free times
+      description: >
+        The starts at which one staff member can do all the chosen offers, one
+        after the other.
+
+
+        Without `staff`, each start comes once, with the first staff member who
+        is free. A day that cannot be booked
+
+        (past, too far ahead, online bookings switched off) has no slots; that
+        is not an error.
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+        - name: offers
+          in: query
+          required: true
+          description: Offer ids, separated by commas. At most 6.
+          schema:
+            type: string
+          example: 1,2
+        - $ref: "#/components/parameters/Date"
+        - $ref: "#/components/parameters/Days"
+        - name: staff
+          in: query
+          description: Only this staff member. Without it, anyone.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "200":
+          description: The free times.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DaySlots"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /me/bookings:
+    get:
+      tags:
+        - My bookings
+      operationId: listMyBookings
+      summary: My visits
+      description: At every shop. Upcoming ones soonest first; past ones latest first,
+        at most 100.
+      security:
+        - accessToken: []
+      responses:
+        "200":
+          description: The visits.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - upcoming
+                  - past
+                properties:
+                  upcoming:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CustomerBooking"
+                  past:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CustomerBooking"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags:
+        - My bookings
+      operationId: book
+      summary: Book a visit
+      description: >
+        Books at once: the visit is `confirmed`.
+
+
+        `clientToken` makes retries safe. Create one (for example a UUID) per
+        booking and send the same one when you
+
+        repeat the request: the answer is then 200 with the first booking, and
+        nothing is booked twice.
+
+
+        Rules:
+
+
+        - The user needs a name in the profile.
+
+        - At most 3 upcoming visits per customer, over all shops.
+
+        - The start must be one of the shop's start times, and not sooner than
+        its minimum notice (minus 15 minutes,
+          so a slot does not expire while the form is filled in).
+      security:
+        - accessToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - shopId
+                - offerIds
+                - startsAt
+                - clientToken
+              properties:
+                shopId:
+                  type: integer
+                  format: int64
+                  examples:
+                    - 1
+                offerIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 6
+                  description: From the shop's menu. Done one after the other by one staff member.
+                  items:
+                    type: integer
+                    format: int64
+                  examples:
+                    - - 1
+                      - 2
+                staffId:
+                  type:
+                    - integer
+                    - "null"
+                  format: int64
+                  description: Leave it out for anyone who is free.
+                startsAt:
+                  type: string
+                  format: date-time
+                  description: A slot's `startsAt`.
+                  examples:
+                    - 2026-12-24T09:00:00Z
+                note:
+                  type: string
+                  maxLength: 500
+                  description: For the shop. Optional.
+                clientToken:
+                  type: string
+                  minLength: 8
+                  maxLength: 64
+                  examples:
+                    - 5f0c6b0e-8a39-4c55-9d0e-3b1f6f0c2a11
+      responses:
+        "200":
+          description: This `clientToken` was used before; here is its booking.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerBooking"
+        "201":
+          description: Booked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerBooking"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "409":
+          description: Cannot be booked; `message` says why.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                taken:
+                  summary: Nobody is free (no staffId)
+                  value:
+                    message: nobody is free at that time
+                staffTaken:
+                  summary: The chosen staff member is taken
+                  value:
+                    message: this staff member is already booked at that time
+                tooSoon:
+                  summary: Inside the minimum notice
+                  value:
+                    message: "that time is too soon: choose a later one"
+                limit:
+                  summary: 3 upcoming visits
+                  value:
+                    message: "you already have 3 upcoming visits: cancel one or wait until it is
+                      over"
+                noName:
+                  summary: No name in the profile
+                  value:
+                    message: "add your name to your profile first: the shop needs it"
+                closed:
+                  summary: Online bookings are off
+                  value:
+                    message: the shop is not taking online bookings right now
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /me/bookings/{bookingID}:
+    get:
+      tags:
+        - My bookings
+      operationId: getMyBooking
+      summary: One of my visits
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/BookingID"
+      responses:
+        "200":
+          description: The visit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerBooking"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/BookingNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /me/bookings/{bookingID}/cancel:
+    post:
+      tags:
+        - My bookings
+      operationId: cancelMyBooking
+      summary: Cancel my visit
+      description: >
+        Possible while the visit is `confirmed` (until its time is over) or
+        `checked-in`. Nothing was paid online, so
+
+        no money moves.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/BookingID"
+      responses:
+        "200":
+          description: Cancelled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerBooking"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/BookingNotFound"
+        "409":
+          description: Too late, or already closed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                over:
+                  summary: The time is over
+                  value:
+                    message: the visit is already over
+                closed:
+                  summary: Already cancelled
+                  value:
+                    message: "not possible: the visit is cancelled"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /me/shop:
+    get:
+      tags:
+        - My shop
+      operationId: getMyShop
+      summary: My shop or application
+      description: The newest one, so after a rejection the new application.
+      security:
+        - accessToken: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Shop"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          description: The user never applied.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: shop not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags:
+        - My shop
+      operationId: applyForShop
+      summary: Apply for a shop
+      description: >
+        Only a `customer` account without an open shop can apply. Upload both
+        documents afterwards. `ownerName` and
+
+        `ownerMobile` are also saved to the user's profile.
+      security:
+        - accessToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShopApplication"
+      responses:
+        "201":
+          description: The application, in `pending`, with its `reference`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Shop"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not a customer account, or the account is suspended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: only a customer account can apply for a shop
+        "409":
+          description: There is an open shop already.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: this account already has a shop or an open application
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /me/shop/documents/{kind}:
+    put:
+      tags:
+        - My shop
+      operationId: uploadDocument
+      summary: Upload a document
+      description: >
+        A PDF, JPEG or PNG of at most 5 MB; the content decides, not the file
+        name. Replaces an earlier upload of the
+
+        same kind.
+
+
+        Documents are stored encrypted, only the platform team can download
+        them, and they are deleted 30 days after
+
+        the decision.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/DocumentKind"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          $ref: "#/components/responses/Shop"
+        "400":
+          description: No file, or an empty one.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: the file is empty
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          description: Unknown kind, or no application.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: "no such document kind: registration or id"
+        "408":
+          description: The upload took longer than 2 minutes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: the upload took too long
+        "409":
+          description: The application is already decided.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: "the application is decided: documents are taken while it is open"
+        "413":
+          description: Larger than 5 MB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: files are at most 5 MB
+        "415":
+          description: Another file type.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: a PDF, JPEG or PNG file
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/profile:
+    put:
+      tags:
+        - Shop settings
+      operationId: updateShopProfile
+      summary: Replace the shop's profile
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - street
+                - postcode
+                - cityId
+                - district
+              properties:
+                name:
+                  type: string
+                  minLength: 2
+                  maxLength: 60
+                  examples:
+                    - Studio Kiez
+                tagline:
+                  type: string
+                  maxLength: 140
+                  examples:
+                    - Cuts and colour in Kreuzberg
+                street:
+                  type: string
+                  maxLength: 200
+                  description: With the house number.
+                  examples:
+                    - Oranienstraße 41
+                postcode:
+                  type: string
+                  description: 5 digits.
+                  examples:
+                    - "10999"
+                cityId:
+                  type: string
+                  description: A `live` city.
+                  examples:
+                    - berlin
+                district:
+                  type: string
+                  minLength: 2
+                  maxLength: 100
+                  examples:
+                    - Kreuzberg
+                phone:
+                  type: string
+                  description: A German number, or empty.
+                  examples:
+                    - 030 5550142
+                email:
+                  type: string
+                  maxLength: 100
+                  examples:
+                    - hallo@example.de
+                website:
+                  type: string
+                  maxLength: 200
+                  examples:
+                    - example.de
+      responses:
+        "200":
+          $ref: "#/components/responses/Shop"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "409":
+          $ref: "#/components/responses/SettingsClosed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/policies:
+    put:
+      tags:
+        - Shop settings
+      operationId: updateShopPolicies
+      summary: Replace the booking policies
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - minNoticeMinutes
+                - onlineBookings
+              properties:
+                minNoticeMinutes:
+                  $ref: "#/components/schemas/MinNoticeMinutes"
+                onlineBookings:
+                  type: boolean
+                  description: "`false`: customers cannot book online."
+      responses:
+        "200":
+          $ref: "#/components/responses/Shop"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "409":
+          $ref: "#/components/responses/SettingsClosed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/booking-rules:
+    put:
+      tags:
+        - Shop settings
+      operationId: updateShopRules
+      summary: Replace the booking rules
+      description: The rules the free times follow.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - slotMinutes
+                - bufferMinutes
+                - horizonDays
+                - sameDayBookings
+              properties:
+                slotMinutes:
+                  $ref: "#/components/schemas/SlotMinutes"
+                bufferMinutes:
+                  $ref: "#/components/schemas/BufferMinutes"
+                horizonDays:
+                  $ref: "#/components/schemas/HorizonDays"
+                sameDayBookings:
+                  type: boolean
+                  description: Whether customers can book for today.
+      responses:
+        "200":
+          $ref: "#/components/responses/Shop"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "409":
+          $ref: "#/components/responses/SettingsClosed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/offers:
+    get:
+      tags:
+        - Shop menu
+      operationId: listOffers
+      summary: The shop's menu
+      description: Switched-off offers included.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      responses:
+        "200":
+          description: The menu.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - offers
+                properties:
+                  offers:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Offer"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags:
+        - Shop menu
+      operationId: addOffer
+      summary: Put a service on the menu
+      description: It is switched on at once. The currency comes from the catalog.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - catalogServiceId
+                - priceCents
+                - durationMinutes
+              properties:
+                catalogServiceId:
+                  type: string
+                  description: Each catalog service at most once per shop.
+                  examples:
+                    - skin-fade
+                name:
+                  type: string
+                  maxLength: 60
+                  description: Empty for the catalog's name.
+                  examples:
+                    - Skin Fade
+                priceCents:
+                  $ref: "#/components/schemas/PriceCents"
+                durationMinutes:
+                  $ref: "#/components/schemas/OfferMinutes"
+                description:
+                  type: string
+                  maxLength: 140
+      responses:
+        "201":
+          description: Added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Offer"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "409":
+          description: Already on the menu, or the shop is not approved yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                exists:
+                  summary: Already on the menu
+                  value:
+                    message: that service is already on your menu
+                closed:
+                  summary: Not approved yet
+                  value:
+                    message: the menu can be edited once the shop is approved
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/offers/{offerID}:
+    put:
+      tags:
+        - Shop menu
+      operationId: updateOffer
+      summary: Change an offer
+      description: >
+        Visits that are already booked keep the name, price and duration they
+        were booked with. The catalog service
+
+        cannot be changed.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+        - $ref: "#/components/parameters/OfferID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - priceCents
+                - durationMinutes
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 60
+                  examples:
+                    - Skin Fade
+                priceCents:
+                  $ref: "#/components/schemas/PriceCents"
+                durationMinutes:
+                  $ref: "#/components/schemas/OfferMinutes"
+                description:
+                  type: string
+                  maxLength: 140
+                  description: Leaving it out clears it.
+      responses:
+        "200":
+          $ref: "#/components/responses/Offer"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/OfferNotFound"
+        "409":
+          $ref: "#/components/responses/MenuClosed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/offers/{offerID}/active:
+    put:
+      tags:
+        - Shop menu
+      operationId: setOfferActive
+      summary: Switch an offer on or off
+      description: Off hides it from customers and new bookings.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+        - $ref: "#/components/parameters/OfferID"
+      requestBody:
+        $ref: "#/components/requestBodies/Active"
+      responses:
+        "200":
+          $ref: "#/components/responses/Offer"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/OfferNotFound"
+        "409":
+          $ref: "#/components/responses/MenuClosed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/staff:
+    get:
+      tags:
+        - Shop team
+      operationId: listStaff
+      summary: The shop's team
+      description: With their hours, inactive staff included.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      responses:
+        "200":
+          description: The team.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - staff
+                properties:
+                  staff:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Staff"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags:
+        - Shop team
+      operationId: addStaff
+      summary: Add a staff member
+      description: >
+        With the same hours on every working day; `PUT …/hours` sets different
+        ones, and breaks.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - skills
+                - days
+                - starts
+                - ends
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 50
+                  examples:
+                    - Mara
+                jobTitle:
+                  type: string
+                  maxLength: 50
+                  description: Empty for "Specialist".
+                  examples:
+                    - Barber
+                skills:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: "#/components/schemas/Category"
+                days:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: "#/components/schemas/Day"
+                starts:
+                  type: string
+                  examples:
+                    - 09:00
+                ends:
+                  type: string
+                  examples:
+                    - 18:00
+      responses:
+        "201":
+          description: Added, and active.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Staff"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "409":
+          $ref: "#/components/responses/TeamClosed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/staff/{staffID}:
+    put:
+      tags:
+        - Shop team
+      operationId: updateStaff
+      summary: Change a staff member
+      description: Their hours and their booked visits stay.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+        - $ref: "#/components/parameters/StaffID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - jobTitle
+                - skills
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 50
+                  examples:
+                    - Mara
+                jobTitle:
+                  type: string
+                  minLength: 1
+                  maxLength: 50
+                  examples:
+                    - Barber
+                skills:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: "#/components/schemas/Category"
+      responses:
+        "200":
+          $ref: "#/components/responses/Staff"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/StaffNotFound"
+        "409":
+          $ref: "#/components/responses/TeamClosed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/staff/{staffID}/active:
+    put:
+      tags:
+        - Shop team
+      operationId: setStaffActive
+      summary: Activate or deactivate a staff member
+      description: An inactive one is hidden from customers and gets no new bookings.
+        Booked visits stay.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+        - $ref: "#/components/parameters/StaffID"
+      requestBody:
+        $ref: "#/components/requestBodies/Active"
+      responses:
+        "200":
+          $ref: "#/components/responses/Staff"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/StaffNotFound"
+        "409":
+          $ref: "#/components/responses/TeamClosed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/staff/{staffID}/hours:
+    put:
+      tags:
+        - Shop team
+      operationId: setStaffHours
+      summary: Replace a staff member's week
+      description: >
+        One entry per working day; a day that is missing is a day off. An empty
+        list is allowed: nobody can book them
+
+        until it is filled again.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+        - $ref: "#/components/parameters/StaffID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - hours
+              properties:
+                hours:
+                  type: array
+                  maxItems: 7
+                  items:
+                    $ref: "#/components/schemas/DayHours"
+      responses:
+        "200":
+          $ref: "#/components/responses/Staff"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/StaffNotFound"
+        "409":
+          $ref: "#/components/responses/TeamClosed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/staff/{staffID}/invite:
+    post:
+      tags:
+        - Shop team
+      operationId: inviteStaff
+      summary: Invite a staff member to make a login
+      description: >
+        Sends an e-mail with a link that works for 7 days. Sending it again,
+        also to another address, makes a new
+
+        link, and the old one stops working.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+        - $ref: "#/components/parameters/StaffID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+              properties:
+                email:
+                  type: string
+                  format: email
+                  maxLength: 100
+                  examples:
+                    - lena@example.de
+      responses:
+        "201":
+          description: The invitation. Its e-mail goes out in the background.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffInvite"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/StaffNotFound"
+        "409":
+          description: The staff member has a login or is switched off, or the shop is not
+            `approved` or `live`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: this staff member already has a login
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags:
+        - Shop team
+      operationId: revokeInvite
+      summary: Cancel a staff member's invitation
+      description: Its link stops working.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+        - $ref: "#/components/parameters/StaffID"
+      responses:
+        "200":
+          description: Cancelled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              example:
+                message: removed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          description: No such shop, or no open invitation for this staff member.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: no such invitation
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/invites:
+    get:
+      tags:
+        - Shop team
+      operationId: listInvites
+      summary: The invitations nobody accepted yet
+      description: Newest first. One past its `expiresAt` stays in the list until it
+        is sent again or cancelled.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      responses:
+        "200":
+          description: The open invitations.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - invites
+                properties:
+                  invites:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/StaffInvite"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/bookings:
+    get:
+      tags:
+        - Shop calendar
+      operationId: listShopBookings
+      summary: The shop's visits
+      description: By start time, cancelled ones and no-shows included.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+        - $ref: "#/components/parameters/Date"
+        - $ref: "#/components/parameters/Days"
+        - name: staff
+          in: query
+          description: Only this staff member. Without it, everyone.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "200":
+          description: The visits.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - bookings
+                properties:
+                  bookings:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ShopBooking"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags:
+        - Shop calendar
+      operationId: bookForClient
+      summary: Book for a client
+      description: >
+        For somebody who phoned in or walked in; they need no account. Send
+        `clientId` for somebody on the client
+
+        list, or `newClient` to add them with this booking.
+
+
+        The rules for online bookings do not count: minimum notice, horizon,
+        start times, the limit of 3 and
+
+        `onlineBookings`. The team's hours, breaks, blocked times and other
+        visits do. The start can be any full
+
+        minute from now to 2 years ahead.
+
+
+        `clientToken` makes retries safe, as in `POST /me/bookings`.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - offerIds
+                - startsAt
+                - clientToken
+              properties:
+                clientId:
+                  type:
+                    - integer
+                    - "null"
+                  format: int64
+                  description: Somebody on the shop's client list. This or `newClient`.
+                newClient:
+                  type:
+                    - object
+                    - "null"
+                  required:
+                    - name
+                  properties:
+                    name:
+                      type: string
+                      maxLength: 100
+                      examples:
+                        - Anna Roth
+                    phone:
+                      type: string
+                      description: Optional. A German number in any common spelling; stored as `+49…`.
+                      examples:
+                        - 0171 5550188
+                    email:
+                      type: string
+                      description: Optional.
+                      examples:
+                        - anna.roth@example.de
+                offerIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 6
+                  description: From the shop's menu. Done one after the other by one staff member.
+                  items:
+                    type: integer
+                    format: int64
+                  examples:
+                    - - 1
+                      - 2
+                staffId:
+                  type:
+                    - integer
+                    - "null"
+                  format: int64
+                  description: Leave it out for anyone who is free.
+                startsAt:
+                  type: string
+                  format: date-time
+                  examples:
+                    - 2026-12-24T09:00:00Z
+                note:
+                  type: string
+                  maxLength: 500
+                  description: Optional.
+                clientToken:
+                  type: string
+                  minLength: 8
+                  maxLength: 64
+                  examples:
+                    - 5f0c6b0e-8a39-4c55-9d0e-3b1f6f0c2a11
+      responses:
+        "200":
+          description: This `clientToken` was used before; here is its booking.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShopBooking"
+        "201":
+          description: Booked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShopBooking"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "409":
+          description: Cannot be booked; `message` says why.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                taken:
+                  summary: Nobody is free (no staffId)
+                  value:
+                    message: nobody is free at that time
+                staffTaken:
+                  summary: The chosen staff member is taken
+                  value:
+                    message: this staff member is already booked at that time
+                over:
+                  summary: In the past
+                  value:
+                    message: that time is already over
+                notLive:
+                  summary: The shop is not live
+                  value:
+                    message: "the shop is suspended, not live: no new bookings"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/clients:
+    get:
+      tags:
+        - Shop calendar
+      operationId: searchClients
+      summary: The shop's client list
+      description: >
+        Customers without an account: they phoned in or walked in. By name, at
+        most 50. A client is added with
+
+        their first booking.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+        - name: q
+          in: query
+          description: Part of the name, the e-mail address or the phone number (`0171
+            555` works too).
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        "200":
+          description: The clients.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - clients
+                properties:
+                  clients:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Client"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/bookings/slots:
+    get:
+      tags:
+        - Shop calendar
+      operationId: listShopSlots
+      summary: Times the shop can book
+      description: >
+        For `POST /shops/{shopID}/bookings`. The same question and answer as
+        `GET /shops/{shopID}/slots`, but without
+
+        the rules for online bookings: minimum notice, same-day bookings,
+        horizon and `onlineBookings`. The team's
+
+        hours, breaks, blocked times and other visits count. From now to 2 years
+        ahead.
+
+
+        The list has the starts of the shop's grid (`slotMinutes`). The shop can
+        also book any full minute in
+
+        between. For somebody who walks in right now, send the minute that is
+        running as `startsAt`; 409 means that
+
+        nobody is free.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+        - name: offers
+          in: query
+          required: true
+          description: Offer ids, separated by commas. At most 6.
+          schema:
+            type: string
+          example: 1,2
+        - $ref: "#/components/parameters/Date"
+        - $ref: "#/components/parameters/Days"
+        - name: staff
+          in: query
+          description: Only this staff member. Without it, anyone.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "200":
+          description: The free times.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DaySlots"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "409":
+          description: The shop is not `live`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/bookings/{bookingID}/advance:
+    post:
+      tags:
+        - Shop calendar
+      operationId: advanceBooking
+      summary: Move a visit one step on
+      description: >
+        `confirmed` → `checked-in` → `in-service` → `completed`.
+
+
+        `from` is the status your screen shows. When somebody else has moved the
+        visit meanwhile, nothing happens and
+
+        the answer is 409. Check-in is only possible on the day of the visit.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+        - $ref: "#/components/parameters/BookingID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - from
+              properties:
+                from:
+                  type: string
+                  enum:
+                    - confirmed
+                    - checked-in
+                    - in-service
+      responses:
+        "200":
+          $ref: "#/components/responses/ShopBooking"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/BookingNotFound"
+        "409":
+          description: The visit has changed, or it is not its day.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                changed:
+                  summary: Somebody else was faster
+                  value:
+                    message: the visit is checked-in by now
+                notToday:
+                  summary: Not the day of the visit
+                  value:
+                    message: check-in is only possible on the day of the visit
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/bookings/{bookingID}/cancel:
+    post:
+      tags:
+        - Shop calendar
+      operationId: cancelShopBooking
+      summary: Cancel a visit
+      description: Possible while it is `confirmed` or `checked-in`.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+        - $ref: "#/components/parameters/BookingID"
+      responses:
+        "200":
+          $ref: "#/components/responses/ShopBooking"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/BookingNotFound"
+        "409":
+          description: The service has started, or the visit is closed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: "not possible: the visit is in-service"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/bookings/{bookingID}/no-show:
+    post:
+      tags:
+        - Shop calendar
+      operationId: markNoShow
+      summary: The customer did not come
+      description: Possible from the start of a visit that is still `confirmed`.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+        - $ref: "#/components/parameters/BookingID"
+      responses:
+        "200":
+          $ref: "#/components/responses/ShopBooking"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/BookingNotFound"
+        "409":
+          description: Too early, or not `confirmed` any more.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: the visit has not started yet
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/blocked-times:
+    get:
+      tags:
+        - Shop calendar
+      operationId: listBlockedTimes
+      summary: Blocked times
+      description: From today on, by date.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      responses:
+        "200":
+          description: The blocked times.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - blockedTimes
+                properties:
+                  blockedTimes:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BlockedTime"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags:
+        - Shop calendar
+      operationId: blockTime
+      summary: Block a day or a time
+      description: >
+        For the whole shop or, with `staffId`, for one staff member. Without
+        `starts` and `ends` the whole day is
+
+        blocked. Visits that are already booked stay.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - date
+              properties:
+                staffId:
+                  type:
+                    - integer
+                    - "null"
+                  format: int64
+                  description: Leave it out for the whole shop.
+                date:
+                  type: string
+                  format: date
+                  description: From today to 2 years ahead.
+                  examples:
+                    - 2026-12-24
+                starts:
+                  type: string
+                  examples:
+                    - 12:00
+                ends:
+                  type: string
+                  examples:
+                    - 14:00
+                label:
+                  type: string
+                  maxLength: 60
+                  description: Empty for "Blocked time".
+                  examples:
+                    - Training
+      responses:
+        "201":
+          description: Blocked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlockedTime"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "409":
+          $ref: "#/components/responses/SettingsClosed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /shops/{shopID}/blocked-times/{blockedID}:
+    delete:
+      tags:
+        - Shop calendar
+      operationId: unblockTime
+      summary: Open a blocked time again
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+        - name: blockedID
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Removed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              example:
+                message: removed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotYourShop"
+        "404":
+          description: No such shop or blocked time.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: no such blocked time in this shop
+        "409":
+          $ref: "#/components/responses/SettingsClosed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /staff/visits:
+    get:
+      tags:
+        - My visits as staff
+      operationId: staffVisits
+      summary: List my own visits
+      description: >
+        Today and the next 7 days in the shop's time zone, soonest first.
+        Cancelled visits and no-shows are left out;
+
+        completed ones stay.
+      security:
+        - accessToken: []
+      responses:
+        "200":
+          description: The visits.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - visits
+                properties:
+                  visits:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/StaffVisit"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/StaffOnly"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /staff/visits/{bookingID}/advance:
+    post:
+      tags:
+        - My visits as staff
+      operationId: staffAdvance
+      summary: Move my visit one step on
+      description: >
+        `confirmed` → `checked-in` → `in-service` → `completed`, with the same
+        rules as the owner's call: `from` is
+
+        the status your screen shows (409 when somebody moved the visit
+        meanwhile), and check-in is only possible on
+
+        the day of the visit. Another staff member's visit is not found.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/BookingID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - from
+              properties:
+                from:
+                  type: string
+                  enum:
+                    - confirmed
+                    - checked-in
+                    - in-service
+      responses:
+        "200":
+          description: The visit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffVisit"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/StaffOnly"
+        "404":
+          $ref: "#/components/responses/BookingNotFound"
+        "409":
+          description: The visit has changed, or it is not its day.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                changed:
+                  summary: Somebody else was faster
+                  value:
+                    message: the visit is checked-in by now
+                notToday:
+                  summary: Not the day of the visit
+                  value:
+                    message: check-in is only possible on the day of the visit
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /platform/shops:
+    get:
+      tags:
+        - Platform
+      operationId: listShops
+      summary: Shops and applications
+      description: Newest first.
+      security:
+        - accessToken: []
+      parameters:
+        - name: city
+          in: query
+          description: A city id.
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/ShopStatus"
+        - name: q
+          in: query
+          description: Part of the shop's name or reference.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The shops.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - shops
+                properties:
+                  shops:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Shop"
+        "400":
+          description: Unknown status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: unknown status
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformOnly"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /platform/shops/{shopID}/checks:
+    put:
+      tags:
+        - Platform
+      operationId: setShopChecks
+      summary: Replace the checklist
+      description: >
+        What the team has checked by hand. Approving needs `registration`,
+        `iban` and `vat`; going live needs `menu`.
+
+        All four must be sent.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Checks"
+      responses:
+        "200":
+          $ref: "#/components/responses/Shop"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformOnly"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "409":
+          description: Not an open or approved shop.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: "shop is live: the checklist is for open and approved shops"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /platform/shops/{shopID}/approve:
+    post:
+      tags:
+        - Platform
+      operationId: approveShop
+      summary: Approve an application
+      description: >
+        From `pending` to `approved`. Needs the ticks for registration, IBAN and
+        VAT, and both documents. The
+
+        applicant's account becomes `shop_owner`.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      responses:
+        "200":
+          $ref: "#/components/responses/Shop"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformOnly"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "409":
+          description: Something is missing, or the shop is not `pending`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                checks:
+                  summary: Ticks missing
+                  value:
+                    message: tick registration, IBAN and VAT first
+                documents:
+                  summary: Documents missing
+                  value:
+                    message: "the applicant has not uploaded: registration, id"
+                status:
+                  summary: Wrong status
+                  value:
+                    message: shop is live, not pending
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /platform/shops/{shopID}/reject:
+    post:
+      tags:
+        - Platform
+      operationId: rejectShop
+      summary: Reject an application
+      description: From `pending` or `action_needed` to `rejected`. The applicant sees
+        the reason and may apply again.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                  examples:
+                    - The trade registration is for another business.
+      responses:
+        "200":
+          $ref: "#/components/responses/Shop"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformOnly"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "409":
+          $ref: "#/components/responses/WrongStatus"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /platform/shops/{shopID}/request-documents:
+    post:
+      tags:
+        - Platform
+      operationId: requestDocuments
+      summary: Ask for new documents
+      description: >
+        The shop becomes `action_needed` until the applicant has uploaded each
+        requested document again, then
+
+        `pending`.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - messages
+              properties:
+                messages:
+                  type: object
+                  description: One or both documents, each with what to fix. The applicant sees
+                    the message.
+                  minProperties: 1
+                  additionalProperties: false
+                  properties:
+                    registration:
+                      type: string
+                      minLength: 1
+                      maxLength: 500
+                    id:
+                      type: string
+                      minLength: 1
+                      maxLength: 500
+                  examples:
+                    - id: The photo is blurry.
+      responses:
+        "200":
+          $ref: "#/components/responses/Shop"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformOnly"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "409":
+          description: The application is not open.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: "shop is approved: documents are requested from open applications"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /platform/shops/{shopID}/go-live:
+    post:
+      tags:
+        - Platform
+      operationId: goLive
+      summary: Put a shop live
+      description: From `approved` to `live`. Needs the tick for the menu. Customers
+        see the shop from now on.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      responses:
+        "200":
+          $ref: "#/components/responses/Shop"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformOnly"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "409":
+          description: The menu is not ticked, or the shop is not `approved`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: tick the menu first
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /platform/shops/{shopID}/suspend:
+    post:
+      tags:
+        - Platform
+      operationId: suspendShop
+      summary: Suspend a shop
+      description: From `live` to `suspended`. Customers no longer see it; booked
+        visits stay.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      responses:
+        "200":
+          $ref: "#/components/responses/Shop"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformOnly"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "409":
+          $ref: "#/components/responses/WrongStatus"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /platform/shops/{shopID}/reactivate:
+    post:
+      tags:
+        - Platform
+      operationId: reactivateShop
+      summary: End a suspension
+      description: From `suspended` back to `live`.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      responses:
+        "200":
+          $ref: "#/components/responses/Shop"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformOnly"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "409":
+          $ref: "#/components/responses/WrongStatus"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /platform/shops/{shopID}/documents/{kind}:
+    get:
+      tags:
+        - Platform
+      operationId: downloadDocument
+      summary: Download a document
+      description: Always a download, never shown in the page. Each one is written to
+        the audit log.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+        - $ref: "#/components/parameters/DocumentKind"
+      responses:
+        "200":
+          description: The file.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformOnly"
+        "404":
+          description: Unknown kind, or not uploaded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: no such document
+        "410":
+          description: Deleted, 30 days after the decision.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: the document was deleted 30 days after the decision
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /platform/shops/{shopID}/iban:
+    get:
+      tags:
+        - Platform
+      operationId: getShopIBAN
+      summary: The full IBAN
+      description: For the test transfer. Each view is written to the audit log.
+      security:
+        - accessToken: []
+      parameters:
+        - $ref: "#/components/parameters/ShopID"
+      responses:
+        "200":
+          description: The IBAN.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - iban
+                properties:
+                  iban:
+                    type: string
+                    examples:
+                      - DE89370400440532013000
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformOnly"
+        "404":
+          $ref: "#/components/responses/ShopNotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /platform/audit:
+    get:
+      tags:
+        - Platform
+      operationId: listAuditEvents
+      summary: The audit log
+      description: Newest first, at most 200.
+      security:
+        - accessToken: []
+      parameters:
+        - name: shop
+          in: query
+          description: Only this shop.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "200":
+          description: The events.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - events
+                properties:
+                  events:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AuditEvent"
+        "400":
+          description: Not a shop id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                message: shop must be a shop id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PlatformOnly"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /health:
+    servers:
+      - url: /
+        description: This server, without /api/v1
+    get:
+      tags:
+        - System
+      operationId: health
+      summary: Is the server up?
+      description: Answers while the process serves HTTP. Does not check the database.
+        Not under `/api/v1`.
+      responses:
+        "200":
+          description: It is.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              example:
+                message: live
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+components:
+  securitySchemes:
+    accessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: The `token` from the auth server's `GET /api/auth/token`.
+  parameters:
+    CityID:
+      name: cityID
+      in: path
+      required: true
+      schema:
+        type: string
+      example: berlin
+    ShopID:
+      name: shopID
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+      example: 1
+    OfferID:
+      name: offerID
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    StaffID:
+      name: staffID
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    BookingID:
+      name: bookingID
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    DocumentKind:
+      name: kind
+      in: path
+      required: true
+      description: >
+        - `registration`: the trade registration (Gewerbeanmeldung) or a
+        Freiberufler confirmation
+
+        - `id`: the owner's passport or ID card
+      schema:
+        $ref: "#/components/schemas/DocumentKind"
+    Date:
+      name: date
+      in: query
+      required: true
+      description: The first day, in the shop's time zone.
+      schema:
+        type: string
+        format: date
+      example: 2026-12-24
+    Days:
+      name: days
+      in: query
+      description: How many days, from `date` on.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 31
+        default: 1
+  requestBodies:
+    Active:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - active
+            properties:
+              active:
+                type: boolean
+  responses:
+    User:
+      description: The user.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/User"
+    CatalogServices:
+      description: The services.
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - services
+            properties:
+              services:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CatalogService"
+    Shop:
+      description: The shop, as its owner and the platform team see it.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Shop"
+    Offer:
+      description: The offer.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Offer"
+    Staff:
+      description: The staff member.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Staff"
+    ShopBooking:
+      description: The visit.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ShopBooking"
+    InvalidInput:
+      description: The request is wrong. `fields` is missing when it could not be read
+        at all.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/InvalidInput"
+    Unauthorized:
+      description: No valid token. The body has `error`, not `message`.
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - error
+            properties:
+              error:
+                type: string
+          example:
+            error: invalid token
+    Suspended:
+      description: The account is suspended.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: account suspended
+    NotYourShop:
+      description: Another owner's shop, or the account is suspended.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: not your shop
+    StaffOnly:
+      description: Not a staff account, the shop switched the staff member off, the
+        account is on no team, or the account is suspended.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            notStaff:
+              summary: Not a staff account
+              value:
+                message: forbidden
+            switchedOff:
+              summary: Switched off by the shop
+              value:
+                message: you are switched off at your shop
+            noTeam:
+              summary: A staff account on no team
+              value:
+                message: you are on no shop's team
+    PlatformOnly:
+      description: Not a platform account, or the account is suspended.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: forbidden
+    CityNotFound:
+      description: No such city.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: city not found
+    ShopNotFound:
+      description: No such shop; on the public routes also one that is not live.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: shop not found
+    OfferNotFound:
+      description: No such shop or offer.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: no such offer on this shop's menu
+    StaffNotFound:
+      description: No such shop or staff member.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: no such staff member in this shop
+    BookingNotFound:
+      description: No such visit, or not yours.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: no such booking
+    SettingsClosed:
+      description: The shop is not approved yet.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: the shop's settings can be edited once the shop is approved
+    MenuClosed:
+      description: The shop is not approved yet.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: the menu can be edited once the shop is approved
+    TeamClosed:
+      description: The shop is not approved yet.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: the team can be edited once the shop is approved
+    WrongStatus:
+      description: The shop's status does not allow it.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: shop is approved, not live
+    TooManyRequests:
+      description: Over the rate limit (100 requests a minute per address by default).
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: Limit exceeded
+    InternalError:
+      description: Something went wrong on the server.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            message: internal server error
+  schemas:
+    Message:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+    Error:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          description: What went wrong, in plain words.
+    InvalidInput:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+        fields:
+          type: object
+          description: Field name to what is wrong with it.
+          additionalProperties:
+            type: string
+      examples:
+        - message: invalid input
+          fields:
+            name: required
+    Category:
+      type: string
+      enum:
+        - Hair
+        - Nails
+        - Skin
+        - Massage
+        - Brows
+    Day:
+      type: string
+      enum:
+        - mon
+        - tue
+        - wed
+        - thu
+        - fri
+        - sat
+        - sun
+    ShopStatus:
+      type: string
+      description: |
+        - `pending`: an application that waits for the platform
+        - `action_needed`: the platform asked for new documents
+        - `approved`: the owner builds the menu
+        - `live`: customers see it
+        - `suspended`: hidden from customers
+        - `rejected`: the application was refused
+      enum:
+        - pending
+        - action_needed
+        - approved
+        - live
+        - suspended
+        - rejected
+    BookingStatus:
+      type: string
+      enum:
+        - confirmed
+        - checked-in
+        - in-service
+        - completed
+        - cancelled
+        - no-show
+    DocumentKind:
+      type: string
+      enum:
+        - registration
+        - id
+    PriceCents:
+      type: integer
+      format: int64
+      minimum: 0
+      description: In cents, incl. VAT.
+      examples:
+        - 3500
+    OfferMinutes:
+      type: integer
+      minimum: 10
+      maximum: 180
+      multipleOf: 5
+      examples:
+        - 45
+    MinNoticeMinutes:
+      type: integer
+      description: The shortest time between an online booking and the visit.
+      enum:
+        - 30
+        - 60
+        - 120
+    SlotMinutes:
+      type: integer
+      description: Visits start every so many minutes.
+      enum:
+        - 15
+        - 30
+        - 60
+    BufferMinutes:
+      type: integer
+      description: How long the staff member is free after each visit.
+      enum:
+        - 0
+        - 5
+        - 10
+        - 15
+    HorizonDays:
+      type: integer
+      description: How many days ahead customers can book.
+      enum:
+        - 30
+        - 60
+        - 90
+    User:
+      type: object
+      required:
+        - id
+        - role
+        - status
+        - name
+        - mobile
+        - homeCityId
+        - notifications
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+          examples:
+            - 7
+        role:
+          type: string
+          enum:
+            - customer
+            - shop_owner
+            - staff
+            - platform
+        status:
+          type: string
+          enum:
+            - active
+            - suspended
+        name:
+          type: string
+          description: Empty until the profile is saved.
+          examples:
+            - Lena Hoffmann
+        mobile:
+          type: string
+          examples:
+            - "+491705550142"
+        homeCityId:
+          type:
+            - string
+            - "null"
+          examples:
+            - berlin
+        notifications:
+          $ref: "#/components/schemas/Notifications"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    Notifications:
+      type: object
+      required:
+        - reminders
+        - receipts
+        - news
+      properties:
+        reminders:
+          type: boolean
+          description: An e-mail 24 hours before a visit. On by default.
+        receipts:
+          type: boolean
+          description: Receipts for online payments. On by default.
+        news:
+          type: boolean
+          description: Marketing. Off by default.
+    City:
+      type: object
+      required:
+        - id
+        - name
+        - state
+        - status
+      properties:
+        id:
+          type: string
+          examples:
+            - berlin
+        name:
+          type: string
+          examples:
+            - Berlin
+        state:
+          type: string
+          examples:
+            - Berlin
+        status:
+          type: string
+          enum:
+            - live
+            - coming_soon
+    CatalogService:
+      type: object
+      required:
+        - id
+        - name
+        - category
+        - durationMinutes
+        - suggestedPriceCents
+        - currency
+        - description
+        - image
+        - popular
+      properties:
+        id:
+          type: string
+          examples:
+            - skin-fade
+        name:
+          type: string
+          examples:
+            - Skin Fade
+        category:
+          $ref: "#/components/schemas/Category"
+        durationMinutes:
+          type: integer
+          examples:
+            - 45
+        suggestedPriceCents:
+          type: integer
+          format: int64
+          examples:
+            - 3500
+        currency:
+          type: string
+          examples:
+            - EUR
+        description:
+          type: string
+        image:
+          type: string
+          description: The path of an image in the frontend.
+        popular:
+          type: boolean
+    ShopAddress:
+      type: object
+      required:
+        - id
+        - name
+        - street
+        - postcode
+        - district
+        - cityId
+        - city
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: The shop's id.
+          examples:
+            - 1
+        name:
+          type: string
+          examples:
+            - Studio Kiez
+        street:
+          type: string
+          examples:
+            - Oranienstraße 41
+        postcode:
+          type: string
+          examples:
+            - "10999"
+        district:
+          type: string
+          examples:
+            - Kreuzberg
+        cityId:
+          type: string
+          examples:
+            - berlin
+        city:
+          type: string
+          examples:
+            - Berlin
+    MenuItem:
+      type: object
+      required:
+        - id
+        - catalogServiceId
+        - category
+        - name
+        - description
+        - priceCents
+        - currency
+        - durationMinutes
+        - image
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: The offer's id, for `offers` and `offerIds`.
+          examples:
+            - 1
+        catalogServiceId:
+          type: string
+          examples:
+            - skin-fade
+        category:
+          $ref: "#/components/schemas/Category"
+        name:
+          type: string
+          examples:
+            - Skin Fade
+        description:
+          type: string
+        priceCents:
+          $ref: "#/components/schemas/PriceCents"
+        currency:
+          type: string
+          examples:
+            - EUR
+        durationMinutes:
+          type: integer
+          examples:
+            - 45
+        image:
+          type: string
+          description: The path of an image in the frontend.
+    FreeTime:
+      type: object
+      required:
+        - date
+        - start
+        - startsAt
+      properties:
+        date:
+          type: string
+          format: date
+          examples:
+            - 2026-12-24
+        start:
+          type: string
+          examples:
+            - 10:00
+        startsAt:
+          type: string
+          format: date-time
+          examples:
+            - 2026-12-24T09:00:00Z
+    ShopCard:
+      allOf:
+        - $ref: "#/components/schemas/ShopAddress"
+        - type: object
+          required:
+            - tagline
+            - offer
+            - nextFree
+          properties:
+            tagline:
+              type: string
+            offer:
+              $ref: "#/components/schemas/MenuItem"
+            nextFree:
+              description: "`null`: nothing free, or no online bookings."
+              oneOf:
+                - $ref: "#/components/schemas/FreeTime"
+                - type: "null"
+    ShopPage:
+      allOf:
+        - $ref: "#/components/schemas/ShopAddress"
+        - type: object
+          required:
+            - tagline
+            - phone
+            - email
+            - website
+            - timeZone
+            - onlineBookings
+            - sameDayBookings
+            - horizonDays
+            - hours
+            - menu
+            - team
+          properties:
+            tagline:
+              type: string
+            phone:
+              type: string
+              examples:
+                - "+49305550142"
+            email:
+              type: string
+            website:
+              type: string
+            timeZone:
+              type: string
+              examples:
+                - Europe/Berlin
+            onlineBookings:
+              type: boolean
+            sameDayBookings:
+              type: boolean
+            horizonDays:
+              $ref: "#/components/schemas/HorizonDays"
+            hours:
+              type: array
+              description: Open days only, Monday first. From the team's hours.
+              items:
+                type: object
+                required:
+                  - day
+                  - opens
+                  - closes
+                properties:
+                  day:
+                    $ref: "#/components/schemas/Day"
+                  opens:
+                    type: string
+                    examples:
+                      - 09:00
+                  closes:
+                    type: string
+                    examples:
+                      - 18:00
+            menu:
+              type: array
+              items:
+                $ref: "#/components/schemas/MenuItem"
+            team:
+              type: array
+              items:
+                $ref: "#/components/schemas/TeamMember"
+    TeamMember:
+      type: object
+      required:
+        - id
+        - name
+        - jobTitle
+        - skills
+        - color
+      properties:
+        id:
+          type: integer
+          format: int64
+          examples:
+            - 1
+        name:
+          type: string
+          examples:
+            - Mara
+        jobTitle:
+          type: string
+          examples:
+            - Barber
+        skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/Category"
+        color:
+          type: string
+          description: For the calendar.
+          examples:
+            - "#d9866f"
+    DaySlots:
+      type: object
+      required:
+        - date
+        - timeZone
+        - durationMinutes
+        - slots
+      properties:
+        date:
+          type: string
+          format: date
+          description: The first day.
+          examples:
+            - 2026-12-24
+        timeZone:
+          type: string
+          examples:
+            - Europe/Berlin
+        durationMinutes:
+          type: integer
+          description: All chosen offers together.
+          examples:
+            - 75
+        slots:
+          type: array
+          items:
+            type: object
+            required:
+              - date
+              - start
+              - startsAt
+              - staffId
+            properties:
+              date:
+                type: string
+                format: date
+                examples:
+                  - 2026-12-24
+              start:
+                type: string
+                description: The shop's local time.
+                examples:
+                  - 10:00
+              startsAt:
+                type: string
+                format: date-time
+                description: The same moment in UTC. Send this one when booking (`POST
+                  /me/bookings`, or `POST /shops/{shopID}/bookings` for the
+                  shop).
+                examples:
+                  - 2026-12-24T09:00:00Z
+              staffId:
+                type: integer
+                format: int64
+                examples:
+                  - 1
+    Booking:
+      type: object
+      required:
+        - id
+        - status
+        - source
+        - date
+        - start
+        - end
+        - timeZone
+        - startsAt
+        - endsAt
+        - staff
+        - items
+        - totalCents
+        - currency
+        - note
+        - createdAt
+        - cancelledBy
+        - closedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+          examples:
+            - 31
+        status:
+          $ref: "#/components/schemas/BookingStatus"
+        source:
+          type: string
+          description: "`marketplace`: booked online by the customer; `shop`: by the shop,
+            for a client who phoned in."
+          enum:
+            - marketplace
+            - shop
+        date:
+          type: string
+          format: date
+          examples:
+            - 2026-12-24
+        start:
+          type: string
+          examples:
+            - 10:00
+        end:
+          type: string
+          examples:
+            - 10:45
+        timeZone:
+          type: string
+          examples:
+            - Europe/Berlin
+        startsAt:
+          type: string
+          format: date-time
+          examples:
+            - 2026-12-24T09:00:00Z
+        endsAt:
+          type: string
+          format: date-time
+          examples:
+            - 2026-12-24T09:45:00Z
+        staff:
+          type: object
+          required:
+            - id
+            - name
+          properties:
+            id:
+              type: integer
+              format: int64
+              examples:
+                - 1
+            name:
+              type: string
+              examples:
+                - Mara
+        items:
+          type: array
+          description: As they were when the visit was booked.
+          items:
+            type: object
+            required:
+              - offerId
+              - name
+              - priceCents
+              - durationMinutes
+            properties:
+              offerId:
+                type: integer
+                format: int64
+                examples:
+                  - 1
+              name:
+                type: string
+                examples:
+                  - Skin Fade
+              priceCents:
+                $ref: "#/components/schemas/PriceCents"
+              durationMinutes:
+                type: integer
+                examples:
+                  - 45
+        totalCents:
+          type: integer
+          format: int64
+          description: Incl. VAT, paid at the shop.
+          examples:
+            - 3500
+        currency:
+          type: string
+          examples:
+            - EUR
+        note:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        cancelledBy:
+          type: string
+          description: Empty unless the visit is `cancelled`.
+          enum:
+            - ""
+            - customer
+            - shop
+        closedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When it was cancelled or marked as a no-show.
+    CustomerBooking:
+      allOf:
+        - $ref: "#/components/schemas/Booking"
+        - type: object
+          required:
+            - shop
+          properties:
+            shop:
+              type: object
+              required:
+                - id
+                - name
+                - street
+                - postcode
+                - city
+                - district
+                - phone
+              properties:
+                id:
+                  type: integer
+                  format: int64
+                  examples:
+                    - 1
+                name:
+                  type: string
+                  examples:
+                    - Studio Kiez
+                street:
+                  type: string
+                  examples:
+                    - Oranienstraße 41
+                postcode:
+                  type: string
+                  examples:
+                    - "10999"
+                city:
+                  type: string
+                  examples:
+                    - Berlin
+                district:
+                  type: string
+                  examples:
+                    - Kreuzberg
+                phone:
+                  type: string
+    ShopBooking:
+      allOf:
+        - $ref: "#/components/schemas/Booking"
+        - type: object
+          required:
+            - customer
+          properties:
+            customer:
+              $ref: "#/components/schemas/BookingCustomer"
+    StaffVisit:
+      type: object
+      description: A visit as the staff member who does it sees it.
+      required:
+        - id
+        - status
+        - date
+        - start
+        - end
+        - timeZone
+        - startsAt
+        - endsAt
+        - client
+        - items
+        - note
+      properties:
+        id:
+          type: integer
+          format: int64
+          examples:
+            - 31
+        status:
+          $ref: "#/components/schemas/BookingStatus"
+        date:
+          type: string
+          format: date
+          examples:
+            - 2026-12-24
+        start:
+          type: string
+          examples:
+            - 10:00
+        end:
+          type: string
+          examples:
+            - 10:45
+        timeZone:
+          type: string
+          examples:
+            - Europe/Berlin
+        startsAt:
+          type: string
+          format: date-time
+          examples:
+            - 2026-12-24T09:00:00Z
+        endsAt:
+          type: string
+          format: date-time
+          examples:
+            - 2026-12-24T09:45:00Z
+        client:
+          type: object
+          description: Who comes.
+          required:
+            - name
+          properties:
+            name:
+              type: string
+              examples:
+                - Mina
+        items:
+          type: array
+          description: The booked services, without prices.
+          items:
+            type: object
+            required:
+              - name
+              - durationMinutes
+            properties:
+              name:
+                type: string
+                examples:
+                  - Cut
+              durationMinutes:
+                type: integer
+                examples:
+                  - 45
+        note:
+          type: string
+          description: The customer's note on the booking; may be empty.
+          examples:
+            - By the window, please
+    BookingCustomer:
+      type: object
+      description: Who comes. Either `id` or `clientId` is set, the other is `null`.
+      required:
+        - id
+        - clientId
+        - name
+        - mobile
+      properties:
+        id:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: The account, when they booked online.
+          examples:
+            - 7
+        clientId:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: The client on the shop's list, when the shop booked.
+        name:
+          type: string
+          examples:
+            - Lena Hoffmann
+        mobile:
+          type: string
+          description: Empty when they gave none.
+          examples:
+            - "+491705550142"
+    Client:
+      type: object
+      required:
+        - id
+        - name
+        - phone
+        - email
+        - createdAt
+      properties:
+        id:
+          type: integer
+          format: int64
+          examples:
+            - 21
+        name:
+          type: string
+          examples:
+            - Anna Roth
+        phone:
+          type: string
+          description: Empty when they gave none.
+          examples:
+            - "+491715550188"
+        email:
+          type: string
+          description: Empty when they gave none.
+          examples:
+            - anna.roth@example.de
+        createdAt:
+          type: string
+          format: date-time
+    Contact:
+      type: object
+      required:
+        - id
+        - name
+        - mobile
+      properties:
+        id:
+          type: integer
+          format: int64
+          examples:
+            - 7
+        name:
+          type: string
+          examples:
+            - Lena Hoffmann
+        mobile:
+          type: string
+          description: Empty when the user has none.
+          examples:
+            - "+491705550142"
+    ShopApplication:
+      type: object
+      required:
+        - ownerName
+        - ownerMobile
+        - name
+        - categories
+        - legalForm
+        - taxNumber
+        - street
+        - postcode
+        - cityId
+        - district
+        - days
+        - opens
+        - closes
+        - iban
+        - accountHolder
+        - sepaAccepted
+        - termsAccepted
+        - authorityConfirmed
+      properties:
+        ownerName:
+          type: string
+          minLength: 2
+          maxLength: 100
+          examples:
+            - Lena Hoffmann
+        ownerMobile:
+          type: string
+          description: A German number, for the verification call.
+          examples:
+            - 0170 5550142
+        name:
+          type: string
+          minLength: 2
+          maxLength: 60
+          description: The shop's name.
+          examples:
+            - Studio Kiez
+        categories:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/Category"
+        website:
+          type: string
+          maxLength: 200
+          description: Optional.
+          examples:
+            - example.de
+        legalForm:
+          $ref: "#/components/schemas/LegalForm"
+        vatId:
+          type: string
+          description: Optional. `DE` and 9 digits.
+          examples:
+            - DE123456789
+        taxNumber:
+          type: string
+          description: 10 to 13 digits.
+          examples:
+            - 21/815/08150
+        street:
+          type: string
+          maxLength: 200
+          description: With the house number.
+          examples:
+            - Oranienstraße 41
+        postcode:
+          type: string
+          description: 5 digits.
+          examples:
+            - "10999"
+        cityId:
+          type: string
+          description: A `live` city.
+          examples:
+            - berlin
+        district:
+          type: string
+          minLength: 2
+          maxLength: 100
+          examples:
+            - Kreuzberg
+        days:
+          type: array
+          minItems: 1
+          description: The days the shop is open.
+          items:
+            $ref: "#/components/schemas/Day"
+        opens:
+          type: string
+          examples:
+            - 10:00
+        closes:
+          type: string
+          examples:
+            - 19:00
+        iban:
+          type: string
+          description: A German IBAN.
+          examples:
+            - DE89 3704 0044 0532 0130 00
+        accountHolder:
+          type: string
+          minLength: 2
+          maxLength: 100
+          examples:
+            - Lena Hoffmann
+        sepaAccepted:
+          type: boolean
+          description: Must be `true`.
+          examples:
+            - true
+        termsAccepted:
+          type: boolean
+          description: The partner terms. Must be `true`.
+          examples:
+            - true
+        authorityConfirmed:
+          type: boolean
+          description: '"I may act for this business." Must be `true`.'
+          examples:
+            - true
+    LegalForm:
+      type: string
+      enum:
+        - einzel
+        - gbr
+        - ug
+        - gmbh
+    Checks:
+      type: object
+      required:
+        - registration
+        - iban
+        - vat
+        - menu
+      properties:
+        registration:
+          type: boolean
+        iban:
+          type: boolean
+        vat:
+          type: boolean
+        menu:
+          type: boolean
+    Shop:
+      type: object
+      description: A shop, or its application, as its owner and the platform team see it.
+      required:
+        - id
+        - ownerId
+        - reference
+        - status
+        - name
+        - website
+        - legalForm
+        - vatId
+        - taxNumber
+        - street
+        - postcode
+        - cityId
+        - district
+        - timeZone
+        - tagline
+        - phone
+        - email
+        - minNoticeMinutes
+        - onlineBookings
+        - slotMinutes
+        - bufferMinutes
+        - horizonDays
+        - sameDayBookings
+        - opens
+        - closes
+        - accountHolder
+        - sepaAcceptedAt
+        - termsAcceptedAt
+        - decidedAt
+        - rejectionReason
+        - checks
+        - createdAt
+        - updatedAt
+        - categories
+        - days
+        - iban
+        - owner
+        - documents
+      properties:
+        id:
+          type: integer
+          format: int64
+          examples:
+            - 1
+        ownerId:
+          type: integer
+          format: int64
+          examples:
+            - 7
+        reference:
+          type: string
+          examples:
+            - APP-2026-40817
+        status:
+          $ref: "#/components/schemas/ShopStatus"
+        name:
+          type: string
+          examples:
+            - Studio Kiez
+        website:
+          type: string
+        legalForm:
+          $ref: "#/components/schemas/LegalForm"
+        vatId:
+          type: string
+        taxNumber:
+          type: string
+          description: Digits only.
+          examples:
+            - "2181508150"
+        street:
+          type: string
+          examples:
+            - Oranienstraße 41
+        postcode:
+          type: string
+          examples:
+            - "10999"
+        cityId:
+          type: string
+          examples:
+            - berlin
+        district:
+          type: string
+          examples:
+            - Kreuzberg
+        timeZone:
+          type: string
+          examples:
+            - Europe/Berlin
+        tagline:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        minNoticeMinutes:
+          $ref: "#/components/schemas/MinNoticeMinutes"
+        onlineBookings:
+          type: boolean
+        slotMinutes:
+          $ref: "#/components/schemas/SlotMinutes"
+        bufferMinutes:
+          $ref: "#/components/schemas/BufferMinutes"
+        horizonDays:
+          $ref: "#/components/schemas/HorizonDays"
+        sameDayBookings:
+          type: boolean
+        categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/Category"
+        days:
+          type: array
+          description: The days given in the application.
+          items:
+            $ref: "#/components/schemas/Day"
+        opens:
+          type: string
+          examples:
+            - 10:00
+        closes:
+          type: string
+          examples:
+            - 19:00
+        iban:
+          type: string
+          description: Masked. Only the platform team can see the full one. `••••` when
+            the server cannot read it.
+        accountHolder:
+          type: string
+        sepaAcceptedAt:
+          type: string
+          format: date-time
+        termsAcceptedAt:
+          type: string
+          format: date-time
+        decidedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When it was approved or rejected.
+        rejectionReason:
+          type: string
+        checks:
+          $ref: "#/components/schemas/Checks"
+        owner:
+          $ref: "#/components/schemas/Contact"
+        documents:
+          type: array
+          description: Every kind, also before its upload.
+          items:
+            type: object
+            required:
+              - kind
+              - uploaded
+              - uploadedAt
+              - needsUpdate
+              - message
+              - deletedAt
+            properties:
+              kind:
+                $ref: "#/components/schemas/DocumentKind"
+              uploaded:
+                type: boolean
+                description: A file is held now.
+              uploadedAt:
+                type:
+                  - string
+                  - "null"
+                format: date-time
+              needsUpdate:
+                type: boolean
+                description: The platform asked for a new file.
+              message:
+                type: string
+                description: What the platform asked for.
+              deletedAt:
+                type:
+                  - string
+                  - "null"
+                format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    Offer:
+      type: object
+      required:
+        - id
+        - shopId
+        - catalogServiceId
+        - name
+        - priceCents
+        - currency
+        - durationMinutes
+        - description
+        - active
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+          examples:
+            - 1
+        shopId:
+          type: integer
+          format: int64
+          examples:
+            - 1
+        catalogServiceId:
+          type: string
+          examples:
+            - skin-fade
+        name:
+          type: string
+          examples:
+            - Skin Fade
+        priceCents:
+          $ref: "#/components/schemas/PriceCents"
+        currency:
+          type: string
+          examples:
+            - EUR
+        durationMinutes:
+          $ref: "#/components/schemas/OfferMinutes"
+        description:
+          type: string
+        active:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    DayHours:
+      type: object
+      required:
+        - day
+        - starts
+        - ends
+      properties:
+        day:
+          $ref: "#/components/schemas/Day"
+        starts:
+          type: string
+          examples:
+            - 09:00
+        ends:
+          type: string
+          examples:
+            - 18:00
+        breakStarts:
+          type: string
+          description: Both break times or none.
+          examples:
+            - 12:00
+        breakEnds:
+          type: string
+          examples:
+            - 13:00
+    Staff:
+      allOf:
+        - $ref: "#/components/schemas/TeamMember"
+        - type: object
+          required:
+            - active
+            - hasLogin
+            - hours
+          properties:
+            active:
+              type: boolean
+            hasLogin:
+              type: boolean
+              description: They accepted an invitation and sign in with their own account.
+            hours:
+              type: array
+              description: Working days only, Monday first.
+              items:
+                $ref: "#/components/schemas/DayHours"
+    StaffInvite:
+      description: An invitation as the shop sees it.
+      type: object
+      required:
+        - staffId
+        - staffName
+        - email
+        - sentAt
+        - expiresAt
+      properties:
+        staffId:
+          type: integer
+          format: int64
+          examples:
+            - 5
+        staffName:
+          type: string
+          examples:
+            - Lena Vogt
+        email:
+          type: string
+          examples:
+            - lena@example.de
+        sentAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+    Invite:
+      description: An invitation as the invited person sees it.
+      type: object
+      required:
+        - status
+        - shopName
+        - staffName
+        - jobTitle
+        - email
+        - expiresAt
+      properties:
+        status:
+          type: string
+          enum:
+            - open
+            - expired
+            - revoked
+            - accepted
+            - on_hold
+          description: >
+            Only `open` can be accepted. `on_hold`: the shop is suspended or the
+            staff member switched off; the link
+
+            works again when that is over.
+        shopName:
+          type: string
+          examples:
+            - Kiez Studio
+        staffName:
+          type: string
+          examples:
+            - Lena Vogt
+        jobTitle:
+          type: string
+          examples:
+            - Stylist
+        email:
+          type: string
+          description: The account that accepts must have this address.
+          examples:
+            - lena@example.de
+        expiresAt:
+          type: string
+          format: date-time
+    BlockedTime:
+      type: object
+      required:
+        - id
+        - staffId
+        - date
+        - starts
+        - ends
+        - label
+      properties:
+        id:
+          type: integer
+          format: int64
+          examples:
+            - 4
+        staffId:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: "`null`: the whole shop."
+        date:
+          type: string
+          format: date
+          examples:
+            - 2026-12-24
+        starts:
+          type: string
+          description: "`starts` and `ends` empty: the whole day."
+          examples:
+            - 12:00
+        ends:
+          type: string
+          examples:
+            - 14:00
+        label:
+          type: string
+          examples:
+            - Training
+    AuditEvent:
+      type: object
+      required:
+        - id
+        - actorId
+        - action
+        - shopId
+        - detail
+        - createdAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        actorId:
+          type: integer
+          format: int64
+          description: The platform user.
+        action:
+          type: string
+          enum:
+            - download_document
+            - view_iban
+        shopId:
+          type: integer
+          format: int64
+        detail:
+          type: string
+          description: The document's kind, for a download.
+          examples:
+            - registration
+        createdAt:
+          type: string
+          format: date-time
