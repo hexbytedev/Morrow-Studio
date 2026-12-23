@@ -1,0 +1,12 @@
+export class ApiError extends Error {
+  status: number;
+  /** Per-field messages from a 400 "invalid input" response, if any. */
+  fields?: Record<string, string>;
+
+  constructor(message: string, status: number, fields?: Record<string, string>) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.fields = fields;
+  }
+}

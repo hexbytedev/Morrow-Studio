@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { isProtectedPath } from "@/lib/routes";
 
 const SESSION_COOKIES = [
   "__Secure-better-auth.session_token",
   "better-auth.session_token",
 ];
 
-const protectedRoutes = ["/dashboard", "/settings"];
 const authRoutes = ["/sign-in", "/sign-up"];
 
 function hasSessionCookie(request: NextRequest): boolean {
@@ -17,9 +17,8 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const hasSession = hasSessionCookie(request);
 
-  const isProtected = protectedRoutes.some(
-    (route) => pathname === route || pathname.startsWith(`${route}/`)
-  );
+  // /explore, /shops and /invite stay public.
+  const isProtected = isProtectedPath(pathname);
   const isAuthRoute = authRoutes.some(
     (route) => pathname === route || pathname.startsWith(`${route}/`)
   );
@@ -38,5 +37,15 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/settings/:path*", "/sign-in", "/sign-up"],
+  matcher: [
+    "/dashboard/:path*",
+    "/settings/:path*",
+    "/bookings/:path*",
+    "/account/:path*",
+    "/studio/:path*",
+    "/staff/:path*",
+    "/platform/:path*",
+    "/sign-in",
+    "/sign-up",
+  ],
 };
